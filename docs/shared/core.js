@@ -91,6 +91,7 @@ const DA = (() => {
       const half = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * 1.6, 0.9) / 2 + 0.55, cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
       ext = [cx - half, cx + half, cy - half / 1.6, cy + half / 1.6];
     }
+    if (o.view) ext = o.view;
     const wcss = canvas.clientWidth || canvas.parentElement.clientWidth || 300;
     const { x, w, h } = fit(canvas, Math.round(wcss / (o.aspect || 1.68)));
     const X = lon => (lon - ext[0]) / (ext[1] - ext[0]) * w, Y = lat => (ext[3] - lat) / (ext[3] - ext[2]) * h;
@@ -107,9 +108,15 @@ const DA = (() => {
       }
     } catch (e) { x.fillStyle = C.muted; x.font = '12px Inter, Arial'; x.fillText('Image not available', 10, 20); }
     const light = layer === 'satellite';
+    if (o.graticule) { x.strokeStyle = 'rgba(185,168,143,.18)'; x.lineWidth = 1; x.fillStyle = C.muted; x.font = '10.5px Inter, Arial'; x.textAlign = 'left';
+      const stepDeg = (ext[1] - ext[0]) > 9 ? 2 : (ext[1] - ext[0]) > 4 ? 1 : 0.5;
+      for (let lon = Math.ceil(ext[0] / stepDeg) * stepDeg; lon < ext[1]; lon += stepDeg) { x.beginPath(); x.moveTo(X(lon), 0); x.lineTo(X(lon), h); x.stroke(); x.fillText(`${Math.abs(lon).toFixed(stepDeg < 1 ? 1 : 0)}\u00b0W`, X(lon) + 3, h - 4); }
+      for (let lat = Math.ceil(ext[2] / stepDeg) * stepDeg; lat < ext[3]; lat += stepDeg) { x.beginPath(); x.moveTo(0, Y(lat)); x.lineTo(w, Y(lat)); x.stroke(); x.fillText(`${lat.toFixed(stepDeg < 1 ? 1 : 0)}\u00b0N`, 3, Y(lat) - 3); }
+      x.strokeStyle = 'rgba(124,192,232,.5)'; x.setLineDash([5, 4]); x.strokeRect(...full); x.setLineDash([]); }
+    if (o.ring) { const [rs, rkm] = o.ring, mx = (road[rs][0] + road[rs + 1][0]) / 2, my = (road[rs][1] + road[rs + 1][1]) / 2; x.strokeStyle = C.blue; x.lineWidth = 1.5; x.setLineDash([4, 3]); x.beginPath(); x.ellipse(X(mx), Y(my), Math.abs(X(mx + rkm / 93) - X(mx)), Math.abs(Y(my + rkm / 111) - Y(my)), 0, 0, 7); x.stroke(); x.setLineDash([]); }
     x.lineWidth = 1; x.strokeStyle = light ? 'rgba(255,255,255,.65)' : '#8A7760';
     for (const poly of [ARIZONA, NEW_MEXICO]) { x.beginPath(); poly.forEach((q, i) => i ? x.lineTo(X(q[0]), Y(q[1])) : x.moveTo(X(q[0]), Y(q[1]))); x.stroke(); }
-    const big = w > 520, lw = o.focus ? 6 : big ? 4.5 : 2.6;
+    const zoomed = (ext[1] - ext[0]) < 7, big = w > 520, lw = o.focus || zoomed ? 6 : big ? 4.5 : 2.6;
     x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0F0B08'; x.lineWidth = lw + 3; x.beginPath(); road.forEach((q, i) => i ? x.lineTo(X(q[0]), Y(q[1])) : x.moveTo(X(q[0]), Y(q[1]))); x.stroke();
     const states = segState(st, o.alertsFrom ?? k);
     states.forEach(s => { x.strokeStyle = s.alert ? LEVEL[levelOf(s.alert)].colour : C.sand; x.lineWidth = lw + ((o.mine || []).includes(s.n) ? 2 : 0); x.beginPath(); x.moveTo(X(road[s.n][0]), Y(road[s.n][1])); x.lineTo(X(road[s.n + 1][0]), Y(road[s.n + 1][1])); x.stroke(); });
@@ -120,10 +127,13 @@ const DA = (() => {
       if (s[2] === 1) { x.fillStyle = C.red; x.strokeStyle = '#fff'; x.lineWidth = 1.2; x.beginPath(); x.arc(X(s[0]), Y(s[1]), big || o.focus ? 6 : 3.5, 0, 7); x.fill(); x.stroke(); }
       else if (big && s[2] === -1) { x.fillStyle = '#8A7760'; x.beginPath(); x.arc(X(s[0]), Y(s[1]), 2.2, 0, 7); x.fill(); }
     }
+    for (const ob of (o.obs || [])) { if (ob.error || ob.lon == null) continue; const px = X(ob.lon), py = Y(ob.lat); if (px < 0 || px > w || py < 0 || py > h) continue;
+      x.fillStyle = ob.vis_mi != null && ob.vis_mi <= 1 ? C.red : ob.vis_mi != null && ob.vis_mi <= 3 ? C.amber : C.blue; x.strokeStyle = '#0F0B08'; x.lineWidth = 1.5; x.beginPath(); x.rect(px - 5, py - 5, 10, 10); x.fill(); x.stroke();
+      x.font = '11px Inter, Arial'; x.textAlign = 'left'; x.fillStyle = C.ink; x.strokeStyle = 'rgba(15,11,8,.85)'; x.lineWidth = 3; const t = `${ob.temp_f != null ? Math.round(ob.temp_f) + '\u00b0F' : ''} ${ob.wind_kt != null ? Math.round(ob.wind_kt) + ' kt' : ''}`; x.strokeText(t, px + 8, py + 4); x.fillText(t, px + 8, py + 4); }
     if (o.me) { x.fillStyle = C.blue; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(X(o.me[0]), Y(o.me[1]), 7, 0, 7); x.fill(); x.stroke(); }
     if (o.labels !== false && (big || o.focus)) {
       x.font = '11.5px Inter, Arial'; x.textAlign = 'center'; x.fillStyle = C.ink; x.strokeStyle = 'rgba(15,11,8,.85)'; x.lineWidth = 3;
-      const pick = o.focus && o.mine ? [o.mine[0], o.mine[o.mine.length - 1] + 1] : [1, 4, 11, 15, 18, 22, 24];
+      const pick = o.focus && o.mine ? [o.mine[0], o.mine[o.mine.length - 1] + 1] : zoomed ? catalog.towns.map((_, i) => i) : [1, 4, 11, 15, 18, 22, 24];
       for (const n of pick) { const t = catalog.towns[n], px = X(road[n][0]), py = Y(road[n][1]) - 9; x.strokeText(t, px, py); x.fillText(t, px, py); }
       if (!o.focus) { x.fillStyle = light ? 'rgba(255,255,255,.8)' : '#8A7760'; for (const [t, lon, lat] of [['Arizona', -112.6, 35.3], ['New Mexico', -106.3, 35], ['Mexico', -111.6, 30.85], ['Texas', -104.4, 31.2]]) x.fillText(t, X(lon), Y(lat)); }
     }
@@ -182,7 +192,10 @@ const DA = (() => {
   }
 
   // ---------- real time: official warnings and station observations from the National Weather Service public API
-  const NOW_STATIONS = [['KBLH', 'Blythe'], ['KGYR', 'Goodyear'], ['KPHX', 'Phoenix'], ['KCGZ', 'Casa Grande'], ['KTUS', 'Tucson'], ['KSAD', 'Safford'], ['KLSB', 'Lordsburg'], ['KDMN', 'Deming'], ['KLRU', 'Las Cruces'], ['KELP', 'El Paso']];
+  // [station, name, on the Interstate 10 corridor?]; the others give the wider region
+  const NOW_STATIONS = [['KBLH', 'Blythe', 1], ['KGYR', 'Goodyear', 1], ['KPHX', 'Phoenix', 1], ['KIWA', 'Mesa Gateway', 1], ['KCGZ', 'Casa Grande', 1], ['KTUS', 'Tucson', 1], ['KSAD', 'Safford', 1], ['KLSB', 'Lordsburg', 1], ['KDMN', 'Deming', 1], ['KLRU', 'Las Cruces', 1], ['KELP', 'El Paso', 1],
+    ['KNYL', 'Yuma', 0], ['KFLG', 'Flagstaff', 0], ['KINW', 'Winslow', 0], ['KDUG', 'Douglas', 0], ['KABQ', 'Albuquerque', 0], ['KROW', 'Roswell', 0], ['KALM', 'Alamogordo', 0], ['KLAS', 'Las Vegas', 0]];
+  const FORECAST_POINTS = [['Phoenix', 33.43, -112.02], ['Casa Grande', 32.88, -111.75], ['Tucson', 32.13, -110.95], ['Willcox', 32.25, -109.83], ['Lordsburg', 32.35, -108.71], ['Las Cruces', 32.31, -106.78], ['El Paso', 31.81, -106.38]];
   async function nwsAlerts() {
     const out = [];
     for (const area of ['AZ', 'NM']) { const r = await fetch(`https://api.weather.gov/alerts/active?area=${area}`, { headers: { Accept: 'application/geo+json' } }); if (!r.ok) throw new Error('alerts ' + r.status);
@@ -190,10 +203,69 @@ const DA = (() => {
     return out.sort((a, b) => (b.dust - a.dust) || a.event.localeCompare(b.event));
   }
   async function nwsObs() {
-    return Promise.all(NOW_STATIONS.map(async ([id, name]) => { try { const r = await fetch(`https://api.weather.gov/stations/${id}/observations/latest`, { headers: { Accept: 'application/geo+json' } }); if (!r.ok) throw new Error(r.status); const f = await r.json(), p = f.properties, c = f.geometry && f.geometry.coordinates;
+    return Promise.all(NOW_STATIONS.map(async ([id, name, corridor]) => { try { const r = await fetch(`https://api.weather.gov/stations/${id}/observations/latest`, { headers: { Accept: 'application/geo+json' } }); if (!r.ok) throw new Error(r.status); const f = await r.json(), p = f.properties, c = f.geometry && f.geometry.coordinates;
       const mi = p.visibility && p.visibility.value != null ? p.visibility.value / 1609.34 : null, kt = v => v && v.value != null ? v.value / 1.852 : null;
-      return { id, name, lon: c && c[0], lat: c && c[1], time: p.timestamp, vis_mi: mi, wind_kt: kt(p.windSpeed), gust_kt: kt(p.windGust), text: p.textDescription || '', dust: /dust|sand/i.test(p.textDescription || '') };
-    } catch (e) { return { id, name, error: String(e.message || e) }; } }));
+      const v = q => q && q.value != null ? q.value : null, tc = v(p.temperature), td = v(p.dewpoint);
+      return { id, name, corridor, lon: c && c[0], lat: c && c[1], time: p.timestamp, vis_mi: mi, wind_kt: kt(p.windSpeed), gust_kt: kt(p.windGust), dir: v(p.windDirection), temp_f: tc != null ? tc * 9 / 5 + 32 : null, dew_f: td != null ? td * 9 / 5 + 32 : null,
+        spread_f: tc != null && td != null ? (tc - td) * 9 / 5 : null, rh: v(p.relativeHumidity), hpa: v(p.barometricPressure) != null ? v(p.barometricPressure) / 100 : null, text: p.textDescription || '', dust: /dust|sand/i.test(p.textDescription || '') };
+    } catch (e) { return { id, name, corridor, error: String(e.message || e) }; } }));
+  }
+  async function nwsHourly(hours = 8) {              // the official hourly forecast at points along the road
+    return Promise.all(FORECAST_POINTS.map(async ([name, lat, lon]) => { try { const pt = await (await fetch(`https://api.weather.gov/points/${lat},${lon}`)).json(), h = await (await fetch(pt.properties.forecastHourly)).json();
+      return { name, periods: h.properties.periods.slice(0, hours).map(q => ({ t: q.startTime, temp_f: q.temperatureUnit === 'F' ? q.temperature : q.temperature * 9 / 5 + 32, wind_mph: parseFloat(q.windSpeed) || 0, dir: q.windDirection, text: q.shortForecast, pop: q.probabilityOfPrecipitation && q.probabilityOfPrecipitation.value, rh: q.relativeHumidity && q.relativeHumidity.value })) };
+    } catch (e) { return { name, error: String(e.message || e) }; } }));
+  }
+
+
+  // ---------- verification in the browser, for any check radius (mirrors scripts/37_export_web.py)
+  const vcache = new Map();
+  function nearDust(st, R) {                             // per forecast and segment: 1 dust reported within R km, 0 stations report but no dust, -1 no station
+    const key = st.id + ':' + R + ':' + st.T; if (vcache.has(key)) return vcache.get(key);
+    const road = catalog.road, mid = road.slice(0, -1).map((q, n) => [(q[0] + road[n + 1][0]) / 2, (q[1] + road[n + 1][1]) / 2]);
+    const out = st.stations.map(list => mid.map(m => { let seen = false; for (const s of list) { if (s[2] === 0) continue; if (Math.hypot((s[0] - m[0]) * 93, (s[1] - m[1]) * 111) <= R) { if (s[2] === 1) return 1; seen = true; } } return seen ? 0 : -1; }));
+    vcache.set(key, out); return out;
+  }
+  function verify(st, R = 50) {
+    const key = 'v' + st.id + ':' + R + ':' + st.T; if (vcache.has(key)) return vcache.get(key);
+    const nd = nearDust(st, R), n = catalog.segments.length, on = st.alerts.map(al => { const row = new Array(n).fill(null); for (const a of al) row[catalog.segments.indexOf(a.segment)] = a; return row; }), eps = [], misses = [];
+    for (let s = 0; s < n; s++) {
+      for (let t = 0; t < st.T; t++) { if (!on[t][s]) continue; let e = t; while (e + 1 < st.T && on[e + 1][s]) e++;
+        const end = Math.min(st.T - 1, e + 6); let first = null, seen = false, peak = 0; for (let q = t; q <= end; q++) { if (nd[q][s] === 1 && first == null) first = q; if (nd[q][s] >= 0) seen = true; } for (let q = t; q <= e; q++) peak = Math.max(peak, on[q][s].p_max);
+        const already = nd[t][s] === 1 || (t > 0 && nd[t - 1][s] === 1);
+        eps.push({ seg: s, start: t, end: e, tier: on[t][s].tier || 'nearby', peak, outcome: first != null ? 'hit' : seen ? 'false_alarm' : 'unverifiable', lead_min: first == null || already ? null : (first - t) * 10 }); t = e; }
+      for (let t = 0; t < st.T; t++) { if (nd[t][s] !== 1) continue; let before = false, alerted = false; for (let q = Math.max(0, t - 6); q <= t; q++) { if (q < t && nd[q][s] === 1) before = true; if (on[q][s]) alerted = true; } if (!before && !alerted) { let peak = 0; for (let q = Math.max(0, t - 6); q <= t; q++) peak = Math.max(peak, ...st.road_p[q].map(l => l[s])); misses.push({ seg: s, k: t, peak: peak / 100 }); } }
+    }
+    const res = { eps, misses }; vcache.set(key, res); return res;
+  }
+  function episodeScores(list) {                          // list of verify() results -> counts and the usual scores
+    let h = 0, f = 0, m = 0, u = 0; const leads = []; for (const r of list) { for (const e of r.eps) { e.outcome === 'hit' ? h++ : e.outcome === 'false_alarm' ? f++ : u++; if (e.lead_min > 0) leads.push(e.lead_min); } m += r.misses.length; }
+    leads.sort((a, b) => a - b); const d = (a, b) => b ? a / b : null;
+    return { hits: h, false_alarms: f, misses: m, unverifiable: u, hit_rate: d(h, h + f), detection: d(h, h + m), far: d(f, h + f), csi: d(h, h + f + m), median_lead: leads.length ? leads[leads.length >> 1] : null };
+  }
+  function samples(storms, li, R) {                       // every (forecast, segment) with a station to check: [chance 0-100, dust within the lead time 0/1]
+    const out = [], steps = Math.ceil(catalog.leads[li] / catalog.step_min);
+    for (const st of storms) { const nd = nearDust(st, R); for (let t = 0; t + 1 < st.T; t++) for (let s = 0; s < catalog.segments.length; s++) { let obs = -1; for (let q = t + 1; q <= Math.min(st.T - 1, t + steps); q++) { if (nd[q][s] === 1) { obs = 1; break; } if (nd[q][s] === 0) obs = 0; } if (obs >= 0) out.push([st.road_p[t][li][s], obs]); } }
+    return out;
+  }
+  function sweep(sm) { return Array.from({ length: 17 }, (_, i) => 10 + i * 5).map(th => { let h = 0, f = 0, m = 0; for (const [p, o] of sm) { if (p >= th) o ? h++ : f++; else if (o) m++; } return { th, hits: h, false_alarms: f, misses: m, pod: h + m ? h / (h + m) : null, far: h + f ? f / (h + f) : null, csi: h + f + m ? h / (h + f + m) : null }; }); }
+  function reliability(sm) { return Array.from({ length: 10 }, (_, i) => { const lo = i * 10, hi = lo + 10, inb = sm.filter(([p]) => p >= lo && (p < hi || (i === 9 && p <= 100))); return { lo, hi, n: inb.length, obs: inb.length ? inb.filter(q => q[1]).length / inb.length : null }; }); }
+  function drawXY(canvas, series, o = {}) {              // lines on a 0-1 vertical scale; x from o.x0 to o.x1; optional vertical markers
+    const { x, w, h } = fit(canvas, o.height || 250), L = 40, R = 12, T = 24, B = 34, X = v => L + (v - o.x0) / (o.x1 - o.x0) * (w - L - R), Y = v => T + (1 - v) * (h - T - B);
+    x.fillStyle = C.panel; x.fillRect(0, 0, w, h); x.font = '11px Inter, Arial';
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) { x.strokeStyle = C.grid; x.beginPath(); x.moveTo(L, Y(v)); x.lineTo(w - R, Y(v)); x.stroke(); x.fillStyle = C.muted; x.textAlign = 'right'; x.fillText(Math.round(v * 100) + '%', L - 6, Y(v) + 4); }
+    x.textAlign = 'center'; for (let v = o.x0; v <= o.x1; v += o.xstep || 10) x.fillText(v + (o.xunit || ''), X(v), h - 18); if (o.xlabel) x.fillText(o.xlabel, (L + w - R) / 2, h - 4);
+    for (const mk of o.marks || []) { x.strokeStyle = mk.colour; x.setLineDash(mk.dash || [4, 3]); x.lineWidth = 1.3; x.beginPath(); x.moveTo(X(mk.x), T); x.lineTo(X(mk.x), h - B); x.stroke(); x.setLineDash([]); }
+    let lx = L; x.textAlign = 'left'; for (const sr of series) { x.strokeStyle = sr.colour; x.lineWidth = 2.2; x.beginPath(); let pen = false; for (const [px, py] of sr.pts) { if (py == null) { pen = false; continue; } pen ? x.lineTo(X(px), Y(py)) : x.moveTo(X(px), Y(py)); pen = true; } x.stroke(); x.fillStyle = sr.colour; x.fillRect(lx, 9, 14, 3); x.fillStyle = C.muted; x.fillText(sr.name, lx + 18, 14); lx += 26 + x.measureText(sr.name).width; }
+    canvas._x = px => o.x0 + (px - L) / (w - L - R) * (o.x1 - o.x0);
+  }
+  function drawGroups(canvas, groups, names, colours, o = {}) {   // grouped horizontal bars on a 0-1 scale: groups = [{label, values:[...], texts:[...]}]
+    const rowH = 15, gap = 12, L = o.left || 150, R = 64, T = 24, h0 = T + groups.length * (names.length * rowH + gap) + 6, { x, w, h } = fit(canvas, h0), X = v => L + v * (w - L - R);
+    x.fillStyle = C.panel; x.fillRect(0, 0, w, h); x.font = '11.5px Inter, Arial'; x.textBaseline = 'middle';
+    for (const v of [0, 0.5, 1]) { x.strokeStyle = C.grid; x.beginPath(); x.moveTo(X(v), T - 4); x.lineTo(X(v), h - 4); x.stroke(); }
+    let lx = L; names.forEach((nm, i) => { x.fillStyle = colours[i]; x.fillRect(lx, 7, 12, 8); x.fillStyle = C.muted; x.textAlign = 'left'; x.fillText(nm, lx + 16, 11); lx += 30 + x.measureText(nm).width; });
+    groups.forEach((g, gi) => { const y0 = T + gi * (names.length * rowH + gap); x.fillStyle = C.ink; x.textAlign = 'right'; x.fillText(g.label, L - 8, y0 + names.length * rowH / 2);
+      g.values.forEach((v, i) => { const y = y0 + i * rowH; x.fillStyle = C.deep; x.fillRect(L, y + 1, w - L - R, rowH - 3); if (v != null) { x.fillStyle = colours[i]; x.fillRect(L, y + 1, Math.max(1, X(v) - L), rowH - 3); } x.fillStyle = C.muted; x.textAlign = 'left'; x.fillText(g.texts ? g.texts[i] : v != null ? Math.round(v * 100) + '%' : 'n/a', X(v || 0) + 6, y + rowH / 2); }); });
+    x.textBaseline = 'alphabetic';
   }
 
   // ---------- small helpers
@@ -209,5 +281,5 @@ const DA = (() => {
     pdf.save(name + '.pdf');
   }
   return { C, DISCLAIMER, LEVEL, base, clock, day, utc, ago, loadCatalog, loadStorm, image, probData, short, levelOf, when, headline, advice, odds, segState, situation, eventLog,
-           drawMap, nearestSegment, drawTimeline, drawSeries, drawBars, nwsAlerts, nwsObs, NOW_STATIONS, el, store, beep, capture, fit, get catalog() { return catalog; } };
+           drawMap, nearestSegment, drawTimeline, drawSeries, drawBars, drawXY, drawGroups, verify, episodeScores, samples, sweep, reliability, nearDust, nwsAlerts, nwsObs, nwsHourly, NOW_STATIONS, el, store, beep, capture, fit, get catalog() { return catalog; } };
 })();
