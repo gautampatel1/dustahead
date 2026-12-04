@@ -53,7 +53,7 @@ def main():
         files = sorted((root / "val").glob(f"{ev}_*.npz"))
         out_of_sample = bool(held[val.event == ev].iloc[0])
         t = pd.Timestamp(ev.split("_", 1)[1].replace("_", " "))
-        title = NAMES.get(ev, f"Dust storm, {t:%d %B %Y}".lstrip("0"))
+        title = NAMES.get(ev, f"Dust storm, {t.day} {t:%B %Y}")
         note = ("Held out: the model shown never trained on this storm." if out_of_sample
                 else "In-sample: this storm was in the training half of 2025 for the model shown, so its forecast flatters the model.")
         W = PackWriter(E, ev, "replay", title, AlertTracker(cfg), note)
