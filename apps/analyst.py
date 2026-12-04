@@ -37,7 +37,11 @@ base = live if is_live else C.load_pack(replays[[str(p) for p in replays].index(
 if st.session_state.get("src_seen") != src:                       # new source: start where the storm is under way
     st.session_state.update(src_seen=src, k=len(base) - 1 if is_live else min(18, len(base) - 1), playing=False)
 if not is_live:
-    ctl[1].select_slider("Forecast issued (Arizona time)", options=list(range(len(base))), key="k", format_func=lambda t: C.clock(base.t0(t)))
+    # `k` is the forecast in view. While playing, the board moves it, so the slider cannot own that key (Streamlit
+    # forbids changing a widget's key after the widget exists): the slider has its own key and is synced here.
+    st.session_state["k_slider"] = min(st.session_state["k"], len(base) - 1)
+    ctl[1].select_slider("Forecast issued (Arizona time)", options=list(range(len(base))), key="k_slider", format_func=lambda t: C.clock(base.t0(t)),
+                         on_change=lambda: st.session_state.update(k=st.session_state["k_slider"], playing=False))
     if ctl[2].button("Pause" if st.session_state["playing"] else "Play", use_container_width=True, help="Step through the storm every two seconds."):
         st.session_state["playing"] = not st.session_state["playing"]
         st.rerun()
