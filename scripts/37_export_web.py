@@ -1,6 +1,7 @@
 """Step 37: export forecast packs to the static web applications in docs/ (board and driver).
 
     python scripts/37_export_web.py [--packs app_data] [--out docs/data]
+    python scripts/37_export_web.py --live app_data/live.npz      # the live feed only (called by the live worker)
 
 The two web applications are plain HTML and JavaScript, so they can be served from any static host (for example
 GitHub Pages) with no server and no Python. This step turns each pack (dustahead/app/pack.py) into files a browser
@@ -112,8 +113,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--packs", default="app_data")
     ap.add_argument("--out", default="docs/data")
+    ap.add_argument("--live", default=None, help="export only this live pack (app_data/live.npz) to <out>/live; the catalog is left alone")
     a = ap.parse_args()
     out = Path(a.out)
+    if a.live:
+        s = export(Path(a.live), out)
+        print(f"live feed: {s['n']} forecasts to {s['end']} -> {out / 'live'}")
+        return
     packs = list_packs(a.packs)
     if not packs:
         sys.exit(f"no packs in {a.packs}: run scripts/35_build_replay_packs.py first")

@@ -14,10 +14,13 @@ the feed then goes stale and the apps say so.
 import argparse
 import datetime as dt
 import json
+import subprocess
 import sys
 import time
 import urllib.request
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dustahead.keep_awake import keep_awake  # noqa: E402
@@ -50,6 +53,7 @@ def main():
     ap.add_argument("--hours", type=float, default=6.0)
     ap.add_argument("--out", default="app_data/live.npz")
     ap.add_argument("--push", action="store_true")
+    ap.add_argument("--web", default="docs/data", help="also export the feed for the web applications (scripts/37 --live); '' to skip")
     ap.add_argument("--config", default=None)
     a = ap.parse_args()
     keep_awake(True)
@@ -61,11 +65,24 @@ def main():
     prefix = (cfg.get("product", {}).get("push", {}) or {}).get("topic_prefix", "dustahead-i10")
     active: set[str] = set()
     while True:
-        t = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)      # the newest scan is ~5 min old when it lands
         try:
-            out = E.predict(t)
+            out, err = None, None
+            for lag in (6, 20, 40, 70):            # newest first; step back when an input for that time has not landed yet
+                try:
+                    out = E.predict(dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=lag))
+                    break
+                except Exception as e:  # noqa: BLE001
+                    err = e
+                    print(f"  no forecast for now-{lag} min: {type(e).__name__}: {str(e)[:160]}", flush=True)
+            if out is None:
+                raise err
+            if W.steps and W.steps[-1]["t0"] >= np.datetime64(out["t0"].replace(tzinfo=None), "s"):
+                print(f"[{dt.datetime.now():%H:%M}] nothing newer than {out['t0']:%H:%M} UTC yet", flush=True)
+                raise StopIteration
             shown = W.add(out, out["t0"].replace(tzinfo=None), out.get("station_ij"), out.get("station_now"))
             W.save(a.out)
+            if a.web:           # the web applications read docs/data/live in Now mode
+                subprocess.run([sys.executable, str(Path(__file__).with_name("37_export_web.py")), "--live", a.out, "--out", a.web], check=False)
             new = [x for x in shown if x["segment"] not in active]
             active = {x["segment"] for x in shown}
             print(f"[{dt.datetime.now():%H:%M}] t0 {out['t0']:%Y-%m-%d %H:%M} UTC: {len(shown)} alerts, {len(new)} new", flush=True)
@@ -75,6 +92,8 @@ def main():
                         ntfy(f"{prefix}-{W.meta()['segments'].index(x['segment']) + 1:02d}", *push_text(x))
                     except Exception as e:  # noqa: BLE001
                         print(f"  push failed: {type(e).__name__}: {e}", flush=True)
+        except StopIteration:
+            pass
         except Exception as e:  # noqa: BLE001
             print(f"[{dt.datetime.now():%H:%M}] cycle failed: {type(e).__name__}: {str(e)[:200]}", flush=True)
         if a.once:

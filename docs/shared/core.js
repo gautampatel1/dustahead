@@ -30,15 +30,16 @@ const DA = (() => {
     if (!storms.has(id)) { const m = await (await fetch(`${base}${id}/meta.json`, { cache: 'no-cache' })).json(); m.T = m.t0.length; storms.set(id, m); }
     return storms.get(id);
   }
+  const src = (st, k, f) => `${base}${st.id}/${f}` + (st.id === 'live' ? `?v=${encodeURIComponent(st.t0[k])}` : '');
   function image(url) {
     if (!images.has(url)) images.set(url, new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('image ' + url)); im.src = url; }));
     return images.get(url);
   }
   const probCache = new Map();
   async function probData(st, k) {                       // {w, h, data: RGBA bytes where R, G, B = chance at the three leads}
-    const key = st.id + ':' + k;
+    const key = st.id + ':' + k + ':' + st.t0[k];
     if (!probCache.has(key)) {
-      const im = await image(`${base}${st.id}/p_${k}.png`);
+      const im = await image(src(st, k, `p_${k}.png`));
       const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
       const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
       probCache.set(key, { w: im.width, h: im.height, data: x.getImageData(0, 0, im.width, im.height).data });
@@ -96,8 +97,8 @@ const DA = (() => {
     const full = [X(g.lon_min), Y(g.lat_max), X(g.lon_max) - X(g.lon_min), Y(g.lat_min) - Y(g.lat_max)];
     x.fillStyle = C.deep; x.fillRect(0, 0, w, h); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
     try {
-      if (layer === 'satellite') x.drawImage(await image(`${base}${st.id}/s_${k}.jpg`), ...full);
-      else if (layer === 'ground') { x.globalAlpha = 0.9; x.filter = 'sepia(1) hue-rotate(165deg) saturate(2.2)'; x.drawImage(await image(`${base}${st.id}/g_${k}.png`), ...full); x.filter = 'none'; x.globalAlpha = 1; }
+      if (layer === 'satellite') x.drawImage(await image(src(st, k, `s_${k}.jpg`)), ...full);
+      else if (layer === 'ground') { x.globalAlpha = 0.9; x.filter = 'sepia(1) hue-rotate(165deg) saturate(2.2)'; x.drawImage(await image(src(st, k, `g_${k}.png`)), ...full); x.filter = 'none'; x.globalAlpha = 1; }
       else {
         const p = await probData(st, k), off = document.createElement('canvas'); off.width = p.w; off.height = p.h;
         const ox = off.getContext('2d'), id = ox.createImageData(p.w, p.h), thr = o.threshold != null ? o.threshold * 255 : null;

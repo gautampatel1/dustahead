@@ -173,7 +173,7 @@
   async function refreshNow() {
     try { const [a, o] = await Promise.all([DA.nwsAlerts(), DA.nwsObs()]); now.alerts = a; now.obs = o; now.error = null; } catch (e) { now.error = e.message || 'network error'; }
     now.at = new Date().toISOString();
-    try { const r = await fetch(DA.base + 'live/meta.json', { cache: 'no-store' }); if (r.ok) { const m = await r.json(); m.T = m.t0.length; now.live = (Date.now() - new Date(m.t0[m.T - 1]).getTime()) < 40 * 60e3 ? m : null; if (now.live) { st = now.live; S.k = st.T - 1; } } else now.live = null; } catch (e) { now.live = null; }
+    try { const r = await fetch(DA.base + 'live/meta.json', { cache: 'no-store' }); if (r.ok) { const m = await r.json(); m.T = m.t0.length; m.id = 'live'; now.live = (Date.now() - new Date(m.t0[m.T - 1]).getTime()) < 40 * 60e3 ? m : null; if (now.live) { st = now.live; S.k = st.T - 1; } } else now.live = null; } catch (e) { now.live = null; }
     if (S.mode === 'now') render(true);
   }
   function stopNow() { clearInterval(nowTimer); nowTimer = null; }
