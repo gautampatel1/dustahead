@@ -1,4 +1,5 @@
 # The two apps read forecast packs only: no torch, no satellite readers.
 streamlit>=1.37
 numpy
-matplotlib
+plotly>=5.24
+pillow

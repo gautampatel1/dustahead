@@ -1,135 +1,121 @@
-"""DustAhead for analysts: what the model saw, what it forecast, what it told drivers, and what happened.
+"""DustAhead operations board: the forecast for Interstate 10, what drivers are being told, and how it has verified.
 
     streamlit run apps/analyst.py
 
-Reads the same forecast packs as the driver app (dustahead/app/pack.py). For any forecast time of the live feed or of
-a past storm it shows the satellite view, the probability map at the chosen lead and the ground gate; the alerts shown
-on Interstate 10 with their tier; a road-by-time picture of the whole run; and, for past storms, a scorecard of the
-alerts against what stations reported within the hour, next to the reliability measured on all of 2025.
+Reads forecast packs (dustahead/app/pack.py): the live feed when one is connected, or a replay of a past storm.
+Top to bottom: the situation in one sentence and five figures; an interactive map (chance of dust, satellite or ground
+layer, the road coloured by alert state, stations); the alerts in force; the corridor timeline (road by time); one road
+segment in detail; and for past storms the alerts scored against what stations reported. On the live feed the page
+reloads the feed every minute; a replay can be played forward like a recording.
 """
-import numpy as np
 import streamlit as st
 
 import common as C
 
-st.set_page_config(page_title="DustAhead · analyst", page_icon="🛰️", layout="wide")
+st.set_page_config(page_title="DustAhead operations board", page_icon="🛣️", layout="wide", initial_sidebar_state="collapsed")
 C.css()
 
 live, live_msg = C.load_live()
 replays = C.replay_packs()
 if live is None and not replays:
-    st.title("DustAhead analyst")
-    st.error("No forecast packs found. Build them with scripts/35_build_replay_packs.py. " + live_msg)
+    st.title("DustAhead operations board")
+    st.error("No forecast data found. Build replay packs with scripts/35_build_replay_packs.py. " + live_msg)
     st.stop()
 options = (["Live"] if live is not None else []) + [str(p) for p in replays]
 labels = {"Live": "Live feed"} | {str(p): C.load_pack(p).meta["title"] for p in replays}
-src = st.sidebar.selectbox("Source", options, format_func=labels.get)
-pack = live if src == "Live" else C.load_pack(replays[[str(p) for p in replays].index(src)])
+
+ctl = st.columns([2.2, 3.0, 0.9, 1.5, 2.3])
+src = ctl[0].selectbox("Showing", options, format_func=labels.get)
 is_live = src == "Live"
-n = len(pack)
-k = st.sidebar.slider("Forecast time (10-minute steps)", 0, n - 1, n - 1 if is_live else min(18, n - 1)) if n > 1 else 0
-lead = st.sidebar.select_slider("Lead time (minutes)", options=pack.leads, value=pack.leads[min(1, len(pack.leads) - 1)])
-li = pack.leads.index(lead)
-truth = (not is_live) and st.sidebar.toggle("Show what stations reported at that lead", value=True)
-st.sidebar.caption("Model: " + ", ".join(pack.meta["models"]))
-st.sidebar.caption(live_msg if is_live else pack.meta["note"])
-
-stale = is_live and C.live_age_min(pack) > C.STALE_MIN
-st.markdown('<span class="da-chip %s">%s</span>' % ("stale" if stale else "live" if is_live else "", "Live feed, stale" if stale else "Live feed" if is_live else "Replay"), unsafe_allow_html=True)
-st.title(pack.meta["title"] if not is_live else "Live forecast")
-st.caption("Forecast made " + C.fmt_time(pack.t0(k)))
-
-# ---- headline numbers for this forecast ----
-states = pack.segment_state(k)
-alerts = pack.verify(k) if not is_live else [dict(a, verified=None) for a in pack.alerts(k)]
-xy, now, y = pack.stations(k)
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Road segments under alert", f"{len(alerts)} of {len(states)}")
-m2.metric("Dust nearby / dust possible", f"{sum(a.get('tier') != 'new_storm' for a in alerts)} / {sum(a.get('tier') == 'new_storm' for a in alerts)}")
-m3.metric("Stations reporting dust now", f"{int((now == 1).sum())}", help=f"{int((now != 0).sum())} airport stations sent a report in the last 20 minutes")
-m4.metric(f"Highest chance on the road, +{lead} min", f"{pack.road_p(k)[li].max():.0%}")
-
-# ---- three maps ----
-c1, c2, c3 = st.columns(3)
-with c1:
-    st.caption("Satellite Dust RGB at forecast time · pink = dust, orange = thick cloud")
-    st.pyplot(C.draw_map(pack, k, "rgb"), clear_figure=True, use_container_width=True)
-with c2:
-    st.caption(f"Chance of dust at +{lead} min · black 0 → yellow 1" + (" · green rings = stations that reported dust then" if truth else ""))
-    st.pyplot(C.draw_map(pack, k, "prob", li, truth=bool(truth)), clear_figure=True, use_container_width=True)
-with c3:
-    st.caption("Ground gate: can the surface release dust? · pale = no, brown = yes")
-    st.pyplot(C.draw_map(pack, k, "gate"), clear_figure=True, use_container_width=True)
-st.caption("White line = Interstate 10 · red dots = stations reporting dust at forecast time · grey dots = stations reporting no dust")
-
-left, right = st.columns([3, 2])
-with left:
-    st.subheader("Alerts shown to drivers at this forecast")
-    if alerts:
-        rows = [{"Segment": a["segment"].replace("I-10 ", ""), "Tier": "Dust nearby" if a.get("tier") != "new_storm" else "Dust possible",
-                 "Lead": a["lead_min"], "Chance": f"{a['p_max']:.0%}", "Held": "yes" if a.get("held") else "",
-                 "Hit rate (2025)": f"{a['hit_rate']:.0%}" if a.get("hit_rate") else "n/a",
-                 **({} if is_live else {"Dust followed?": {True: "yes", False: "no", None: "no station"}[a["verified"]]})} for a in alerts]
-        st.dataframe(rows, hide_index=True, use_container_width=True)
-        st.caption("Lead = minutes ahead. Hit rate = share of such alerts followed by dust within an hour, measured on all 2025 storms. Held = kept on by the 30-minute minimum hold after the chance fell below the threshold. "
-                   "Dust followed = a station within 50 km of the segment reported dust at +15, +30 or +60 min.")
-    else:
-        st.info("No segment is under alert at this forecast.")
-with right:
-    st.subheader("Alert policy in this pack")
-    T = pack.meta.get("tiers", {})
-    for key, name in (("nearby", "Dust nearby (a station within 50 km reports dust)"), ("new_storm", "Dust possible (no station reports dust)")):
-        if key in T:
-            t = T[key]
-            st.markdown(f"**{name}**  \nalert when the chance is {t['thresholds'][0]:.0%} or more · measured on 2025: "
-                        f"{t['hit_rate']:.0%} of alerts followed by dust within an hour, {t['coverage']:.0%} of such dust cases reached")
-
-# ---- the whole run: road x time ----
-st.subheader(f"The whole run: chance of dust along Interstate 10 at +{lead} min")
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-rp = pack.a["road_p"][:, li, :].astype(np.float32).T / 255.0            # (segments, time)
-fig, ax = plt.subplots(figsize=(13, 3.6), facecolor=C.BG)
-ax.set_facecolor(C.BG)
-ax.imshow(rp, aspect="auto", origin="upper", vmin=0, vmax=1, cmap="magma", extent=[-0.5, n - 0.5, len(pack.segments) - 0.5, -0.5])
-for t in range(n):
-    for a in pack.alerts(t):
-        s = pack.segments.index(a["segment"])
-        ax.plot(t, s, marker="s", ms=3.2, color=C.AMBER if a.get("tier") == "new_storm" else "#7CFFB2", alpha=0.9, lw=0)
-ax.axvline(k, color="white", lw=1, alpha=0.8)
-towns = pack.meta["towns"]
-pick = [0, 4, 7, 11, 15, 18, 22]
-ax.set_yticks([p - 0.5 for p in pick]); ax.set_yticklabels([towns[p] for p in pick], color=C.MUTED, fontsize=8)
-tk = list(range(0, n, max(1, n // 8)))
-ax.set_xticks(tk); ax.set_xticklabels([str(pack.t0(t))[11:16] for t in tk], color=C.MUTED, fontsize=8)
-ax.set_xlabel("forecast time (UTC)", color=C.MUTED, fontsize=8)
-for sp in ax.spines.values():
-    sp.set_visible(False)
-ax.tick_params(length=0)
-fig.subplots_adjust(left=0.09, right=0.995, top=0.98, bottom=0.14)
-st.pyplot(fig, clear_figure=True, use_container_width=True)
-st.caption("West (top) to east (bottom). Squares = alerts shown: green = dust nearby, amber = dust possible. White line = the forecast selected.")
-
-# ---- scorecard for a past storm ----
+base = live if is_live else C.load_pack(replays[[str(p) for p in replays].index(src)])
+if st.session_state.get("src_seen") != src:                       # new source: start where the storm is under way
+    st.session_state.update(src_seen=src, k=len(base) - 1 if is_live else min(18, len(base) - 1), playing=False)
+lead = ctl[3].radio("Minutes ahead", base.leads, index=min(1, len(base.leads) - 1), horizontal=True)
+layer = ctl[4].radio("Map layer", ["Chance", "Satellite", "Ground"], horizontal=True,
+                     help="Chance = chance of dust at the chosen minutes ahead. Satellite = Dust RGB (red-green-blue) composite: pink is dust, "
+                          "orange is thick cloud. Ground = where the surface can release dust (brown).")
 if not is_live:
-    st.subheader("Scorecard for this storm")
-    tot = {"nearby": [0, 0, 0], "new_storm": [0, 0, 0]}                 # shown, checkable, verified
-    for t in range(n):
-        for a in pack.verify(t):
-            r = tot["new_storm" if a.get("tier") == "new_storm" else "nearby"]
-            r[0] += 1
-            if a["verified"] is not None:
-                r[1] += 1; r[2] += int(a["verified"])
-    cols = st.columns(2)
-    for c, (key, name) in zip(cols, (("nearby", "Dust nearby"), ("new_storm", "Dust possible"))):
-        shown, chk, ok = tot[key]
-        ref = pack.meta.get("tiers", {}).get(key, {}).get("hit_rate")
-        c.metric(f"{name}: alerts followed by dust within the hour", f"{ok} of {chk}" if chk else "none to check",
-                 help="Segment-alerts over the whole storm; an alert that stays on for an hour counts six times.")
-        c.caption(f"{shown} segment-alerts shown, {shown - chk} with no station within 50 km to check"
-                  + (f" · measured on all of 2025: {ref:.0%}" if ref else ""))
-    st.caption("One storm is a small sample and its alerts are not independent, so this scorecard illustrates the storm; "
-               "the reliability figures quoted to drivers are the ones measured on all 2025 storms. " + pack.meta["note"])
+    ctl[1].slider("Forecast time (10-minute steps)", 0, len(base) - 1, key="k")
+    if ctl[2].button("Pause" if st.session_state["playing"] else "Play", use_container_width=True, help="Step through the storm, one forecast every two seconds."):
+        st.session_state["playing"] = not st.session_state["playing"]
+        st.rerun()
+li = base.leads.index(lead)
 
-st.markdown(f'<div class="da-foot">{C.DISCLAIMER}</div>', unsafe_allow_html=True)
+
+@st.fragment(run_every=(60 if is_live else 2 if st.session_state.get("playing") else None))
+def board():
+    pack = base
+    if is_live:
+        fresh, msg = C.load_live()
+        pack = fresh or pack
+        k = len(pack) - 1
+    else:
+        if st.session_state["playing"]:
+            st.session_state["k"] = (st.session_state["k"] + 1) % len(pack)
+        k = min(st.session_state["k"], len(pack) - 1)
+    stale = is_live and C.live_age_min(pack) > C.STALE_MIN
+    C.header("DustAhead operations board", pack, k, is_live, stale)
+    if stale:
+        st.error(live_msg)
+    alerts = pack.verify(k) if not is_live else [dict(a, verified=None) for a in pack.alerts(k)]
+    xy, now, _ = pack.stations(k)
+    rp = pack.road_p(k)
+    st.markdown(f'<p class="da-lede">{C.situation(pack, k)}</p>', unsafe_allow_html=True)
+    C.facts([(f"{len(alerts)} of {len(pack.segments)}", "road segments under alert"),
+             (str(sum(a.get("tier") != "new_storm" for a in alerts)), "alerts with dust already reported nearby"),
+             (str(sum(a.get("tier") == "new_storm" for a in alerts)), "alerts for a possible new storm"),
+             (f"{rp[li].max():.0%}", f"highest chance on the road, {lead} minutes ahead"),
+             (f"{int((now == 1).sum())} of {int((now != 0).sum())}", "reporting stations that report dust now")])
+
+    left, right = st.columns([2.05, 1])
+    with left:
+        st.plotly_chart(C.corridor_map(pack, k, layer, li, truth=not is_live), use_container_width=True, config=C.PLOT_CFG, key="map")
+        st.markdown('<p class="da-note">Interstate 10 is drawn in red where dust is reported nearby, yellow where a new storm is possible, and dark '
+                    'grey where there is no alert. Large red dots are airport weather stations reporting dust now; small grey dots report none. '
+                    + ('Green halos mark stations that reported dust at the chosen minutes ahead. ' if not is_live else '')
+                    + 'Hover the road for the chance on each segment. Scroll to zoom.</p>', unsafe_allow_html=True)
+        st.markdown("## Stations reporting dust, through the run")
+        st.plotly_chart(C.stations_chart(pack, k), use_container_width=True, config={"displayModeBar": False}, key="stn")
+    with right:
+        st.markdown("## Alerts in force")
+        C.alert_rows(alerts, 9)
+        if len(alerts) > 9:
+            st.markdown(f'<p class="da-note">and {len(alerts) - 9} more, further east.</p>', unsafe_allow_html=True)
+
+    st.markdown(f"## Corridor timeline, {lead} minutes ahead")
+    st.markdown('<p class="da-note">Each row is a stretch of Interstate 10, west at the top. Each column is one forecast. Colour is the chance of dust; '
+                'squares mark the alerts drivers were shown. The blue line is the forecast in view.</p>', unsafe_allow_html=True)
+    st.plotly_chart(C.timeline(pack, k, li), use_container_width=True, config=C.PLOT_CFG, key="tl")
+
+    a, b = st.columns([1.55, 1])
+    with a:
+        st.markdown("## One segment in detail")
+        worst = max(range(len(pack.segments)), key=lambda n: rp[:, n].max())
+        seg = st.selectbox("Road segment", range(len(pack.segments)), index=worst, format_func=lambda n: C.short(pack.segments[n]), label_visibility="collapsed")
+        st.plotly_chart(C.segment_chart(pack, seg, k), use_container_width=True, config=C.PLOT_CFG, key="seg")
+        st.markdown('<p class="da-note">Yellow bands are the times an alert was shown for this segment. Red ticks along the bottom are the times a '
+                    'station within 50 km reported dust. A good forecast puts the band before the ticks.</p>', unsafe_allow_html=True)
+    with b:
+        T = pack.meta.get("tiers", {})
+        if not is_live:
+            st.markdown("## How the alerts verified")
+            tot = C.scorecard(pack)
+            st.plotly_chart(C.scorecard_chart(pack, tot), use_container_width=True, config={"displayModeBar": False}, key="score")
+            st.markdown(f'<p class="da-note">Counted per segment and per forecast, so an alert that stays on for an hour counts six times. '
+                        f'{sum(v[0] - v[1] for v in tot.values())} alerts had no station within 50 km to check. One storm is a small sample; '
+                        f'the figures quoted to drivers are the ones for all 2025 storms. {pack.meta["note"]}</p>', unsafe_allow_html=True)
+        st.markdown("## Alert rules")
+        for key, name, rule in (("nearby", "Dust nearby", "a station within 50 km reports dust"), ("new_storm", "Dust possible", "no station within 50 km reports dust")):
+            if key in T:
+                t = T[key]
+                st.markdown(f'<div class="da-alert" style="border-left-color:{C.RED if key == "nearby" else C.AMBER}"><strong>{name}</strong>'
+                            f'<span>When {rule} and the chance on the road is {t["thresholds"][0]:.0%} or more. On all 2025 storms, {t["hit_rate"]:.0%} of these alerts '
+                            f'were followed by dust within an hour, and they reached {t["coverage"]:.0%} of such dust cases.</span></div>', unsafe_allow_html=True)
+        st.markdown(f'<p class="da-note">An alert stays on for at least {pack.meta.get("min_hold_steps", 3) * pack.meta.get("step_min", 10)} minutes. '
+                    f'Model: {", ".join(pack.meta["models"])}.</p>', unsafe_allow_html=True)
+
+
+board()
+st.markdown(f'<div class="da-foot">{C.DISCLAIMER} Forecasts use GOES (Geostationary Operational Environmental Satellite) imagery, HRRR (High-Resolution '
+            f'Rapid Refresh) weather-model fields and airport weather station reports, and are made every 10 minutes for 15, 30 and 60 minutes ahead.</div>',
+            unsafe_allow_html=True)
