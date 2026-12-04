@@ -73,8 +73,20 @@ class DustAhead:
                 raise RuntimeError(f"no GOES file near {t}")
             sat.append(goes.frame_cached(f, self.grid, Path(P["cache"]) / "goes", BANDS))
             flashes.append(glm.flash_density_at(t, self.grid, self.cfg))
-        hr = hrrr.hrrr_stack(t0, self.grid)
-        hr["rain7d"] = hrrr.hrrr_7day_rain(t0, self.grid, days=7)
+        # The HRRR analysis for an hour lands 50-80 min after that hour, so in real time the newest one is often the
+        # previous hour's (training only ever saw analyses up to 59 min old; 1-2 h old is a small, stated mismatch).
+        hr, err = None, None
+        for back in (0, 1, 2):
+            th = t0 - dt.timedelta(hours=back)
+            try:
+                hr = hrrr.hrrr_stack(th, self.grid)
+                hr["rain7d"] = hrrr.hrrr_7day_rain(th, self.grid, days=7)
+                self.last_hrrr_time = th.replace(minute=0, second=0, microsecond=0)
+                break
+            except Exception as e:  # noqa: BLE001
+                hr, err = None, e
+        if hr is None:
+            raise RuntimeError(f"no HRRR analysis within 2 h of {t0:%Y-%m-%d %H:%M}: {type(err).__name__}: {str(err)[:120]}")
         clay, bare = self.static[STATIC_NAMES.index("clay")], self.static[STATIC_NAMES.index("bare")]
         prior = physics.erodibility_prior(hr["wind10"], hr["soilm"] * 25.0, clay, bare)
         self.last_rgb = goes.dust_rgb(sat[-1])

@@ -64,7 +64,8 @@ def main():
                    keep_last=int(a.hours * 60 / step))
     prefix = (cfg.get("product", {}).get("push", {}) or {}).get("topic_prefix", "dustahead-i10")
     active: set[str] = set()
-    while True:
+    stop = Path(a.out).with_suffix(".stop")              # create this file to end the worker cleanly
+    while not stop.exists():
         try:
             out, err = None, None
             for lag in (6, 20, 40, 70):            # newest first; step back when an input for that time has not landed yet
@@ -85,7 +86,8 @@ def main():
                 subprocess.run([sys.executable, str(Path(__file__).with_name("37_export_web.py")), "--live", a.out, "--out", a.web], check=False)
             new = [x for x in shown if x["segment"] not in active]
             active = {x["segment"] for x in shown}
-            print(f"[{dt.datetime.now():%H:%M}] t0 {out['t0']:%Y-%m-%d %H:%M} UTC: {len(shown)} alerts, {len(new)} new", flush=True)
+            print(f"[{dt.datetime.now():%H:%M}] t0 {out['t0']:%Y-%m-%d %H:%M} UTC: {len(shown)} alerts, {len(new)} new; "
+                  f"weather-model analysis of {getattr(E, 'last_hrrr_time', None):%H:%M} UTC", flush=True)
             if a.push:
                 for x in new:
                     try:
