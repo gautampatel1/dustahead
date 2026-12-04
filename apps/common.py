@@ -5,9 +5,9 @@ The apps read forecast packs only (dustahead/app/pack.py): replay packs of past 
 file, or a web address in the environment variable DUSTAHEAD_LIVE_URL when the apps run on a public host and the model
 runs elsewhere. Nothing here imports torch.
 
-Look: a road-weather operations board. Headings are set in Overpass, the open typeface drawn from United States
-highway signs; the status colours are the ones drivers already know from the road (warning yellow, stop red, guide
-green). The figures are interactive (Plotly): hover for values, scroll to zoom, double-click to reset.
+Look: the project theme, as in the decks (dark earth, sand text, amber and sky-blue accents; Space Grotesk headings,
+Inter text). A dense monitoring board: every panel carries its own timestamp. Charts are interactive (Plotly): hover
+for values, scroll to zoom, double-click to reset. Image panels are drawn with Pillow from the pack's own grid.
 """
 from __future__ import annotations
 
@@ -31,15 +31,17 @@ LIVE_URL = os.environ.get("DUSTAHEAD_LIVE_URL", "")
 STALE_MIN = 40          # a live feed older than this is shown as stale, never as current
 PUSH_PREFIX = "dustahead-i10"
 
-INK, SLATE, PAPER, PANEL, RULE, MUTED = "#14212B", "#22333F", "#F3F5F6", "#FFFFFF", "#CCD4D9", "#5B6B76"
-RED, AMBER, GREEN, BLUE, IDLE = "#C8102E", "#F2A900", "#0B6B45", "#1F6FB2", "#AEB8BF"
-LEAD_COLOURS = ["#14212B", "#1F6FB2", "#8FB8DA"]         # +15, +30, +60 min: nearer lead = darker line
+# The project theme (the same palette as the decks): dark earth, sand text, amber and sky-blue accents.
+BG, PANEL, RULE, INK, MUTED = "#1D1611", "#2A1F17", "#4D3A28", "#F4EAD9", "#B9A88F"
+RED, AMBER, GREEN, BLUE, IDLE = "#FF5A4D", "#E8A34A", "#6FD39A", "#7CC0E8", "#6B5B4A"
+GRID = "#3A2C20"
+LEAD_COLOURS = ["#F4EAD9", "#7CC0E8", "#4E86A8"]         # +15, +30, +60 min: nearer lead = brighter line
 DISCLAIMER = ("DustAhead is a research prototype from a Northeastern University course project. It is not an official "
               "warning and does not replace the National Weather Service. When a Dust Storm Warning is in effect, follow it.")
-# chance of dust -> colour for the map overlay and the corridor timeline (clear below 10 %)
-RAMP = [(0.00, (242, 169, 0, 0)), (0.10, (242, 169, 0, 0)), (0.30, (242, 169, 0, 150)), (0.50, (232, 106, 16, 200)),
-        (0.80, (200, 16, 46, 225)), (1.00, (110, 12, 60, 240))]
-SCALE = [[0.0, "#FFFFFF"], [0.10, "#FFFFFF"], [0.30, "#F9D67A"], [0.50, "#EE8A2A"], [0.80, "#C8102E"], [1.0, "#6E0C3C"]]
+# chance of dust -> colour, for the map panels and the corridor timeline (nothing drawn below 10 %)
+RAMP = [(0.00, (232, 163, 74, 0)), (0.10, (232, 163, 74, 0)), (0.30, (232, 163, 74, 170)), (0.50, (245, 120, 40, 215)),
+        (0.80, (255, 70, 60, 240)), (1.00, (255, 235, 225, 255))]
+SCALE = [[0.0, "#2A1F17"], [0.10, "#2A1F17"], [0.30, "#B5782F"], [0.50, "#F07828"], [0.80, "#FF463C"], [1.0, "#FFEBE1"]]
 
 
 # ---------------------------------------------------------------- data
@@ -156,52 +158,99 @@ def situation(pack: Pack, k: int) -> str:
 # ---------------------------------------------------------------- look
 def css() -> None:
     st.markdown(f"""<style>
-    @import url('https://fonts.googleapis.com/css2?family=Overpass:wght@500;700;800&family=Public+Sans:wght@400;500;600&display=swap');
-    html, body, [data-testid="stAppViewContainer"], .stMarkdown, p, li, label, input, button {{font-family:'Public Sans', system-ui, sans-serif;}}
-    h1, h2, h3, h4, .da-num, .da-sign, .da-bar b {{font-family:'Overpass', 'Public Sans', sans-serif;}}
-    [data-testid="stHeader"] {{background: transparent;}}
+    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap');
+    html, body, [data-testid="stAppViewContainer"], .stMarkdown, p, li, label, input, button {{font-family:'Inter', Arial, sans-serif;}}
+    h1, h2, h3, .da-num, .da-sign .msg, .da-bar b, .da-clock {{font-family:'Space Grotesk', Arial, sans-serif;}}
+    [data-testid="stHeader"] {{background:transparent; height:0;}}
     #MainMenu, footer {{visibility:hidden;}}
-    .block-container {{padding-top:1.1rem; padding-bottom:3rem; max-width:1500px;}}
-    h2 {{font-size:1.18rem !important; font-weight:700 !important; margin:1.5rem 0 .15rem 0 !important; padding:0 !important; letter-spacing:0;}}
-    .da-bar {{background:{INK}; color:#fff; padding:13px 20px; margin:0 0 14px 0; display:flex; flex-wrap:wrap; gap:6px 28px;
-              align-items:baseline; border-bottom:4px solid {AMBER};}}
-    .da-bar b {{font-size:1.28rem; font-weight:800; letter-spacing:.01em;}}
-    .da-bar span {{font-size:.92rem; color:#D6DEE3;}}
-    .da-bar .state {{margin-left:auto; color:#fff; font-weight:600;}}
-    .da-bar .dot {{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; background:{IDLE};}}
-    .da-bar .dot.live {{background:#3DDC84;}} .da-bar .dot.stale {{background:{RED};}}
-    .da-lede {{font-size:1.08rem; line-height:1.45; max-width:68ch; margin:2px 0 12px 0;}}
-    .da-note {{color:{MUTED}; font-size:.86rem; line-height:1.45; max-width:95ch; margin:.1rem 0 .5rem 0;}}
-    .da-facts {{display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:0; border-top:2px solid {INK};
-                border-bottom:1px solid {RULE}; background:{PANEL}; margin:0 0 14px 0;}}
-    .da-facts div {{padding:10px 16px 9px 16px; border-right:1px solid {RULE};}}
-    .da-facts div:last-child {{border-right:0;}}
-    .da-facts .da-num {{font-size:1.75rem; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums;}}
-    .da-facts small {{display:block; color:{MUTED}; font-size:.82rem; line-height:1.3; margin-top:2px;}}
-    .da-alert {{background:{PANEL}; border-left:6px solid {IDLE}; padding:8px 12px 9px 12px; margin:0 0 6px 0; border-bottom:1px solid {RULE};}}
-    .da-alert strong {{display:block; font-size:.98rem;}}
-    .da-alert span {{color:{MUTED}; font-size:.86rem;}}
-    .da-sign {{background:#0F1419; color:{AMBER}; border:3px solid #2B343B; border-radius:6px; padding:20px 22px 18px 22px; margin:0 0 12px 0;}}
-    .da-sign .where {{font-family:'Public Sans', sans-serif; color:#C7D0D6; font-size:.95rem; margin-bottom:6px;}}
-    .da-sign .msg {{font-size:2.05rem; font-weight:800; line-height:1.12; letter-spacing:.01em;}}
-    .da-sign.clear .msg {{color:#7BE0A6;}} .da-sign.nearby .msg {{color:#FF6B5E;}}
-    .da-do {{font-size:1.05rem; line-height:1.5; max-width:60ch; margin:0 0 4px 0;}}
-    .da-foot {{color:{MUTED}; font-size:.84rem; line-height:1.45; margin-top:28px; padding-top:10px; border-top:1px solid {RULE}; max-width:95ch;}}
-    [data-testid="stPlotlyChart"] {{background:{PANEL}; border:1px solid {RULE};}}
-    @media (max-width: 640px) {{ .da-bar .state {{margin-left:0;}} .da-sign .msg {{font-size:1.7rem;}} }}
+    .block-container {{padding:0.7rem 1.1rem 2rem 1.1rem; max-width:100%;}}
+    [data-testid="stVerticalBlock"] {{gap:0.3rem;}}
+    [data-testid="stMarkdownContainer"]:has(.da-h), [data-testid="stMarkdownContainer"]:has(.da-lede), [data-testid="stMarkdownContainer"]:has(.da-note) {{margin-bottom:0 !important;}}
+    [data-testid="stElementContainer"]:has(.da-h) {{min-height:31px; margin-bottom:-0.3rem;}}
+    [data-testid="stElementContainer"]:has(.da-lede) {{min-height:30px;}}
+    [data-testid="stElementContainer"]:has(.da-facts), [data-testid="stElementContainer"]:has(.da-bar) {{margin-bottom:0.3rem;}}
+    [data-testid="stHorizontalBlock"] {{gap:0.6rem;}}
+    .da-bar {{background:linear-gradient(100deg, #1D1611 0%, #2B1F16 55%, #5A3A1E 100%); border:1px solid {RULE}; border-bottom:3px solid {AMBER};
+              padding:10px 16px; display:flex; flex-wrap:wrap; gap:4px 26px; align-items:center;}}
+    .da-bar b {{font-size:1.45rem; font-weight:700; color:{INK};}}
+    .da-bar .t {{font-size:.86rem; color:{MUTED}; line-height:1.25;}} .da-bar .t i {{font-style:normal; color:{INK}; font-weight:600; font-size:.98rem; display:block;}}
+    .da-bar .state {{margin-left:auto; text-align:right;}}
+    .dot {{display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px; background:{IDLE};}}
+    .dot.live {{background:{GREEN}; box-shadow:0 0 0 4px rgba(111,211,154,.2);}} .dot.stale {{background:{RED};}} .dot.replay {{background:{BLUE};}}
+    .da-facts {{display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:.6rem;}}
+    .da-facts div {{background:{PANEL}; border:1px solid {RULE}; padding:9px 13px 8px 13px;}}
+    .da-facts div.hot {{background:#1F3A4D; border-color:{BLUE};}}
+    .da-facts .da-num {{font-size:2.0rem; font-weight:700; line-height:1.05; font-variant-numeric:tabular-nums; display:block;}}
+    .da-facts small {{display:block; color:{MUTED}; font-size:.8rem; line-height:1.25; margin-top:3px;}}
+    .da-h {{display:flex; justify-content:space-between; align-items:baseline; gap:10px; background:#3A2716; border:1px solid {RULE}; border-bottom:0;
+            padding:6px 10px; margin:0; font-size:.86rem; font-weight:600; line-height:1.3;}}
+    .da-h span {{color:{MUTED}; font-weight:400; font-size:.78rem; text-align:right;}}
+    .da-body {{background:{PANEL}; border:1px solid {RULE}; padding:8px 10px;}}
+    [data-testid="stPlotlyChart"], [data-testid="stImage"] {{background:{PANEL}; border:1px solid {RULE};}}
+    [data-testid="stImage"] img {{display:block; width:100%;}}
+    [data-testid="stImageCaption"] {{font-size:.78rem; color:{MUTED}; padding:3px 0 4px 0; margin:0;}}
+    .da-alert {{border-left:5px solid {IDLE}; padding:5px 10px 6px 10px; margin:0 0 5px 0; background:#231A13;}}
+    .da-alert strong {{display:block; font-size:.92rem;}} .da-alert span {{color:{MUTED}; font-size:.8rem; line-height:1.3;}}
+    .da-log {{font-size:.8rem; line-height:1.5; font-variant-numeric:tabular-nums; max-height:250px; overflow-y:auto;}}
+    .da-log div {{border-bottom:1px solid {GRID}; padding:2px 0;}} .da-log b {{color:{INK}; font-weight:600; margin-right:8px;}} .da-log div {{color:{MUTED};}}
+    .da-note, p.da-note {{color:{MUTED}; font-size:.8rem !important; line-height:1.4; margin:.15rem 0 .35rem 0 !important;}}
+    p.da-lede {{font-size:1.02rem !important; line-height:1.4; margin:.1rem 0 .4rem 0 !important;}}
+    .da-sign {{background:#0F0B08; border:3px solid {RULE}; border-radius:6px; padding:18px 20px 16px 20px;}}
+    .da-sign .where {{color:{MUTED}; font-size:.95rem; margin-bottom:6px;}}
+    .da-sign .msg {{font-size:2.05rem; font-weight:700; line-height:1.12; color:{AMBER};}}
+    .da-sign.clear .msg {{color:{GREEN};}} .da-sign.nearby .msg {{color:{RED};}}
+    .da-do {{font-size:1.05rem; line-height:1.5; margin:0;}}
+    h2 {{font-size:1.1rem !important; font-weight:700 !important; margin:0 !important; padding:.7rem 0 .25rem 0 !important; line-height:1.3 !important;}}
+    [data-testid="stElementContainer"]:has(h2) {{min-height:2.6rem;}}
+    [data-testid="stElementContainer"]:has(.da-sign) {{margin-top:.5rem;}}
+    [data-testid="stMarkdownContainer"]:has(.da-do) {{margin-bottom:0 !important;}}
+    .da-foot {{color:{MUTED}; font-size:.8rem; line-height:1.45; margin-top:18px; padding-top:8px; border-top:1px solid {RULE};}}
+    div[data-testid="stSlider"] label, div[data-testid="stRadio"] label, div[data-testid="stSelectbox"] label {{font-size:.8rem;}}
+    @media (max-width: 640px) {{ .da-bar .state {{margin-left:0; text-align:left;}} .da-sign .msg {{font-size:1.7rem;}} }}
     </style>""", unsafe_allow_html=True)
 
 
-def header(title: str, pack: Pack, k: int, is_live: bool, stale: bool) -> None:
-    dot = "stale" if stale else "live" if is_live else ""
-    state = "Live feed stopped" if stale else "Live" if is_live else "Replay of " + pack.meta["title"]
-    st.markdown(f'<div class="da-bar"><b>{title}</b><span>Forecast made {fmt_time(pack.t0(k))}</span>'
-                f'<span class="state"><i class="dot {dot}"></i>{state}</span></div>', unsafe_allow_html=True)
+def clock(t) -> str:
+    """12-hour Arizona time, e.g. 3:30 PM."""
+    d = local(t)
+    return f"{d.hour % 12 or 12}:{d:%M %p}"
 
 
-def facts(items: list[tuple[str, str]]) -> None:
-    st.markdown('<div class="da-facts">' + "".join(f'<div><span class="da-num">{v}</span><small>{label}</small></div>' for v, label in items)
-                + "</div>", unsafe_allow_html=True)
+def stamp(pack: Pack, k: int, lead: int | None = None) -> str:
+    """Panel timestamp: when the forecast was issued and, with a lead, the time it is valid for (Arizona time, MST)."""
+    t = pack.t0(k)
+    if lead is None:
+        return f"observed {clock(t)} MST · {as_dt(t):%H:%M} UTC"
+    v = t + np.timedelta64(lead, "m")
+    return f"issued {clock(t)} · valid {clock(v)} MST"
+
+
+def panel_head(title: str, right: str = "") -> None:
+    st.markdown(f'<div class="da-h">{title}<span>{right}</span></div>', unsafe_allow_html=True)
+
+
+def header(title: str, pack: Pack, k: int, is_live: bool, stale: bool, msg: str = "") -> None:
+    """Top bar: what this is, when the forecast in view was issued (both clocks and the date), what it covers, and the
+    state of the feed. MST = Mountain Standard Time, which Arizona keeps all year (UTC-7)."""
+    t = pack.t0(k)
+    last = pack.t0(len(pack) - 1)
+    step = pack.meta.get("step_min", 10)
+    dot = "stale" if stale else "live" if is_live else "replay"
+    state = "Live feed stopped" if stale else "Live, monitoring" if is_live else "Replay"
+    sub = (msg if is_live else f"{pack.meta['title']} · forecast {k + 1} of {len(pack)}")
+    nxt = f"next update about {clock(last + np.timedelta64(step + 6, 'm'))} MST" if is_live and not stale else f"run {clock(pack.t0(0))} to {clock(last)} MST"
+    st.markdown(f'<div class="da-bar"><b>{title}</b>'
+                f'<div class="t">Forecast issued<i>{clock(t)} MST, {local(t).day} {local(t):%b %Y}</i></div>'
+                f'<div class="t">Universal time<i>{as_dt(t):%H:%M} UTC, {as_dt(t).day} {as_dt(t):%b}</i></div>'
+                f'<div class="t">Valid for<i>{clock(t + np.timedelta64(pack.leads[0], "m"))} to {clock(t + np.timedelta64(pack.leads[-1], "m"))} MST</i></div>'
+                f'<div class="t">Updates<i>every {step} min · {nxt}</i></div>'
+                f'<div class="t state"><i><span class="dot {dot}"></span>{state}</i>{sub}</div></div>', unsafe_allow_html=True)
+
+
+def facts(items: list[tuple]) -> None:
+    """A row of tiles: (value, label) or (value, label, True) for the highlighted one."""
+    st.markdown('<div class="da-facts">' + "".join(f'<div class="{"hot" if len(it) > 2 and it[2] else ""}"><span class="da-num">{it[0]}</span><small>{it[1]}</small></div>'
+                                                   for it in items) + "</div>", unsafe_allow_html=True)
 
 
 def alert_rows(alerts: list[dict], limit: int | None = None) -> None:
@@ -217,7 +266,7 @@ def alert_rows(alerts: list[dict], limit: int | None = None) -> None:
 # ---------------------------------------------------------------- figures
 def _layout(fig, height: int, **kw):
     fig.update_layout(height=height, margin=kw.pop("margin", dict(l=8, r=8, t=8, b=8)), paper_bgcolor=PANEL, plot_bgcolor=PANEL,
-                      font=dict(family="Public Sans, sans-serif", size=12, color=INK), hoverlabel=dict(font_size=12, bgcolor="#fff"),
+                      font=dict(family="Inter, Arial, sans-serif", size=12, color=INK), hoverlabel=dict(font_size=12, bgcolor="#1D1611", font_color=INK),
                       showlegend=kw.pop("showlegend", False))
     fig.update_layout(**kw)
     return fig
@@ -231,10 +280,10 @@ def _overlay(name: str, stamp: str, k: int, layer: str, li: int, _pack: Pack) ->
     """The grid as a PNG data address for the map (north up). Chance uses the RAMP; satellite and gate are opaque."""
     from PIL import Image
     if layer == "Satellite":
-        img = np.dstack([_pack.rgb(k), np.full(_pack.shape, 215, np.uint8)])
+        img = np.dstack([_pack.rgb(k), np.full(_pack.shape, 255, np.uint8)])
     else:
         v = _pack.gate(k) if layer == "Ground" else _pack.probs(k)[li]
-        ramp = [(0.0, (255, 255, 255, 0)), (0.35, (214, 182, 122, 110)), (1.0, (122, 72, 20, 200))] if layer == "Ground" else RAMP
+        ramp = [(0.0, (124, 192, 232, 0)), (0.35, (124, 192, 232, 60)), (1.0, (124, 192, 232, 215))] if layer == "Ground" else RAMP
         xs = [r[0] for r in ramp]
         img = np.dstack([np.interp(v, xs, [r[1][c] for r in ramp]) for c in range(4)]).astype(np.uint8)
     buf = io.BytesIO()
@@ -265,17 +314,17 @@ def corridor_map(pack: Pack, k: int, layer: str = "Chance", li: int = 1, mine: l
     dark = layer == "Satellite"
     for outline in (ARIZONA, NEW_MEXICO):
         fig.add_trace(go.Scatter(x=[q[0] for q in outline], y=[q[1] for q in outline], mode="lines", hoverinfo="skip",
-                                 line=dict(color="#FFFFFF" if dark else "#8C9AA4", width=1.2)))
+                                 line=dict(color="#FFFFFF" if dark else "#8A7760", width=1.2)))
     fig.add_trace(go.Scatter(x=[q[1] for q in PLACES], y=[q[2] for q in PLACES], text=[q[0] for q in PLACES], mode="text", hoverinfo="skip", visible=not focus,
-                             textfont=dict(size=12, color="#FFFFFF" if dark else "#8C9AA4")))
-    fig.add_trace(go.Scatter(x=road[:, 0], y=road[:, 1], mode="lines", line=dict(color="#FFFFFF", width=9), hoverinfo="skip"))
+                             textfont=dict(size=12, color="#FFFFFF" if dark else "#8A7760")))
+    fig.add_trace(go.Scatter(x=road[:, 0], y=road[:, 1], mode="lines", line=dict(color="#0F0B08", width=9), hoverinfo="skip"))
     for n, s in enumerate(states):
         lv = LEVEL[level_of(s["alert"])]
         a = s["alert"]
         tip = (f"<b>{short(s['segment'])}</b><br>{lv['name']}" + (f", {when(a)}" if a else "") + "<br>"
                + "<br>".join(f"{l} min ahead: {q:.0%}" for l, q in zip(pack.leads, s["p"])) + "<extra></extra>")
         fig.add_trace(go.Scatter(x=np.linspace(road[n, 0], road[n + 1, 0], 6), y=np.linspace(road[n, 1], road[n + 1, 1], 6), mode="lines",
-                                 line=dict(width=7 if (mine and n in mine) else 5, color=lv["colour"] if a else "#3C4A54"), hovertemplate=tip))
+                                 line=dict(width=7 if (mine and n in mine) else 5, color=lv["colour"] if a else "#CDBFA8"), hovertemplate=tip))
     if mine:
         fig.add_trace(go.Scatter(x=[road[mine[0], 0], road[mine[-1] + 1, 0]], y=[road[mine[0], 1], road[mine[-1] + 1, 1]], mode="markers",
                                  marker=dict(size=13, color="#FFFFFF", line=dict(color=BLUE, width=3)), hoverinfo="skip"))
@@ -283,16 +332,16 @@ def corridor_map(pack: Pack, k: int, layer: str = "Chance", li: int = 1, mine: l
     if len(xy):
         if truth and y.shape[1] > li and (y[:, li] == 1).any():
             m = y[:, li] == 1
-            fig.add_trace(go.Scatter(x=xy[m, 0], y=xy[m, 1], mode="markers", marker=dict(size=21, color="rgba(11,107,69,0.25)", line=dict(color=GREEN, width=1.5)),
+            fig.add_trace(go.Scatter(x=xy[m, 0], y=xy[m, 1], mode="markers", marker=dict(size=21, color="rgba(111,211,154,0.25)", line=dict(color=GREEN, width=1.5)),
                                      hovertemplate=f"Reported dust {pack.leads[li]} min after this forecast<extra></extra>"))
-        for mask, colour, size, label in ((now == -1, "#6F7E88", 5, "reports no dust"), (now == 1, RED, 12, "reports dust now")):
+        for mask, colour, size, label in ((now == -1, "#8A7760", 5, "reports no dust"), (now == 1, RED, 12, "reports dust now")):
             if mask.any():
-                fig.add_trace(go.Scatter(x=xy[mask, 0], y=xy[mask, 1], mode="markers", marker=dict(size=size, color=colour, line=dict(color="#fff", width=1)),
+                fig.add_trace(go.Scatter(x=xy[mask, 0], y=xy[mask, 1], mode="markers", marker=dict(size=size, color=colour, line=dict(color="#17110D", width=1)),
                                          hovertemplate=f"Airport weather station<br>{label}<extra></extra>"))
     towns = pack.meta["towns"]
     pick = sorted({mine[0], mine[-1] + 1}) if (focus and mine) else [1, 4, 11, 15, 18, 22, 24]
     fig.add_trace(go.Scatter(x=road[pick, 0], y=road[pick, 1] + (0.07 if focus else 0.17), mode="text", text=[towns[q] for q in pick],
-                             textfont=dict(size=11, color="#FFFFFF" if dark else INK), hoverinfo="skip"))
+                             textfont=dict(size=11, color=INK), hoverinfo="skip"))
     if focus and mine:                 # the driver's map: zoom to the chosen stretch with room around it
         xs, ys = road[mine[0]:mine[-1] + 2, 0], road[mine[0]:mine[-1] + 2, 1]
         half = max(xs.max() - xs.min(), (ys.max() - ys.min()) * 1.6, 0.9) / 2 + 0.55
@@ -301,7 +350,7 @@ def corridor_map(pack: Pack, k: int, layer: str = "Chance", li: int = 1, mine: l
     fig.update_xaxes(range=[lon0, lon1], showgrid=False, zeroline=False, ticks="outside", ticksuffix="\u00b0", dtick=2, tickfont=dict(size=10, color=MUTED), constrain="domain")
     fig.update_yaxes(range=[lat0, lat1], showgrid=False, zeroline=False, ticks="outside", ticksuffix="\u00b0", dtick=1, tickfont=dict(size=10, color=MUTED),
                      scaleanchor="x", scaleratio=1.19, constrain="domain")
-    return _layout(fig, height, margin=dict(l=4, r=4, t=4, b=4), plot_bgcolor="#E9EEF1" if not dark else "#1B242B", dragmode="pan")
+    return _layout(fig, height, margin=dict(l=4, r=4, t=4, b=4), plot_bgcolor="#17110D", dragmode="pan")
 
 
 def timeline(pack: Pack, k: int, li: int, height: int = 430):
@@ -315,7 +364,7 @@ def timeline(pack: Pack, k: int, li: int, height: int = 430):
     fig = go.Figure(go.Heatmap(z=z, x=x, y=ylab, zmin=0, zmax=1, colorscale=SCALE, xgap=1, ygap=1,
                                colorbar=dict(title=dict(text="Chance", side="right"), tickformat=".0%", thickness=10, len=0.8, outlinewidth=0),
                                hovertemplate="%{y}<br>%{x|%-I:%M %p}<br>Chance of dust: %{z:.0%}<extra></extra>"))
-    for tier, colour, name in (("nearby", RED, "Alert shown: dust nearby"), ("new_storm", INK, "Alert shown: dust possible")):
+    for tier, colour, name in (("nearby", "#FFFFFF", "Alert shown: dust nearby"), ("new_storm", BLUE, "Alert shown: dust possible")):
         xs, ys = [], []
         for t in range(n):
             for a in pack.alerts(t):
@@ -323,7 +372,7 @@ def timeline(pack: Pack, k: int, li: int, height: int = 430):
                     xs.append(x[t]); ys.append(short(a["segment"]))
         fig.add_trace(go.Scatter(x=xs, y=ys, mode="markers", name=name, hoverinfo="skip",
                                  marker=dict(symbol="square-open" if tier == "new_storm" else "square", size=7, color=colour, line=dict(width=1.4, color=colour))))
-    fig.add_vline(x=x[k], line=dict(color=BLUE, width=2))
+    fig.add_vline(x=x[k], line=dict(color=INK, width=2, dash="dot"))
     fig.update_yaxes(autorange="reversed", tickfont=dict(size=10.5), ticks="", showgrid=False)
     fig.update_xaxes(tickformat="%-I:%M %p", ticks="outside", showgrid=False, title=dict(text="Forecast time (Arizona)", font=dict(size=11, color=MUTED)))
     return _layout(fig, height, margin=dict(l=8, r=8, t=30, b=8), showlegend=True,
@@ -339,7 +388,7 @@ def _near_segment(pack: Pack, t: int, seg: int, radius_km: float = 50.0) -> np.n
     return now[np.hypot((xy[:, 0] - mid[0]) * 93.0, (xy[:, 1] - mid[1]) * 111.0) <= radius_km]
 
 
-def segment_chart(pack: Pack, seg: int, k: int, height: int = 330):
+def segment_chart(pack: Pack, seg: int, k: int, height: int = 330, what_if: float | None = None):
     """One road segment through the run: chance of dust at each lead, the alert threshold in force, when an alert was
     shown (shaded) and when a station within 50 km actually reported dust (red ticks along the bottom)."""
     import plotly.graph_objects as go
@@ -355,7 +404,7 @@ def segment_chart(pack: Pack, seg: int, k: int, height: int = 330):
             e = t
             while e + 1 < n and on[e + 1]:
                 e += 1
-            fig.add_vrect(x0=x[t] - step / 2, x1=x[e] + step / 2, fillcolor=AMBER, opacity=0.16, line_width=0)
+            fig.add_vrect(x0=x[t] - step / 2, x1=x[e] + step / 2, fillcolor=AMBER, opacity=0.22, line_width=0)
             t = e
         t += 1
     for li, lead in enumerate(pack.leads):
@@ -371,8 +420,11 @@ def segment_chart(pack: Pack, seg: int, k: int, height: int = 330):
         if thr:
             fig.add_hline(y=thr[0], line=dict(color=MUTED, width=1, dash="dot"), annotation_text=label, annotation_position="top left",
                           annotation_font=dict(size=10, color=MUTED))
-    fig.add_vline(x=x[k], line=dict(color=BLUE, width=2))
-    fig.update_yaxes(range=[-0.09, 1.02], tickformat=".0%", gridcolor="#E7ECEF", zeroline=False, title=None)
+    if what_if is not None:
+        fig.add_hline(y=what_if, line=dict(color=BLUE, width=1.2, dash="dash"), annotation_text="what-if", annotation_position="bottom right",
+                      annotation_font=dict(size=10, color=BLUE))
+    fig.add_vline(x=x[k], line=dict(color=INK, width=2, dash="dot"))
+    fig.update_yaxes(range=[-0.09, 1.02], tickformat=".0%", gridcolor=GRID, zeroline=False, title=None)
     fig.update_xaxes(tickformat="%-I:%M %p", showgrid=False, ticks="outside")
     return _layout(fig, height, margin=dict(l=8, r=8, t=34, b=8), showlegend=True, hovermode="x unified",
                    legend=dict(orientation="h", y=1.13, x=0, font=dict(size=11), bgcolor="rgba(0,0,0,0)"))
@@ -384,9 +436,9 @@ def stations_chart(pack: Pack, k: int, height: int = 150):
     n = len(pack)
     x = [local(pack.t0(t)) for t in range(n)]
     cnt = [int((pack.stations(t)[1] == 1).sum()) for t in range(n)]
-    fig = go.Figure(go.Bar(x=x, y=cnt, marker_color=[BLUE if t == k else "#9FB2BF" for t in range(n)],
+    fig = go.Figure(go.Bar(x=x, y=cnt, marker_color=[BLUE if t == k else "#6E8799" for t in range(n)],
                            hovertemplate="%{x|%-I:%M %p}: %{y} stations report dust<extra></extra>"))
-    fig.update_yaxes(rangemode="tozero", dtick=max(1, (max(cnt) + 3) // 4), gridcolor="#E7ECEF", title=None)
+    fig.update_yaxes(rangemode="tozero", dtick=max(1, (max(cnt) + 3) // 4), gridcolor=GRID, title=None)
     fig.update_xaxes(tickformat="%-I:%M %p", showgrid=False)
     return _layout(fig, height, bargap=0.15)
 
@@ -412,11 +464,11 @@ def scorecard_chart(pack: Pack, tot: dict, height: int = 210):
         rows.append(name); storm.append(ok / chk if chk else None); text.append(f"{ok} of {chk}" if chk else "none to check")
         ref.append(pack.meta.get("tiers", {}).get(key, {}).get("hit_rate"))
     fig = go.Figure()
-    fig.add_trace(go.Bar(y=rows, x=storm, orientation="h", name="This storm", marker_color=INK, text=text, textposition="outside",
+    fig.add_trace(go.Bar(y=rows, x=storm, orientation="h", name="This storm", marker_color=AMBER, text=text, textposition="outside",
                          hovertemplate="%{y}, this storm: %{x:.0%}<extra></extra>"))
-    fig.add_trace(go.Bar(y=rows, x=ref, orientation="h", name="All 2025 storms", marker_color="#9FB2BF",
+    fig.add_trace(go.Bar(y=rows, x=ref, orientation="h", name="All 2025 storms", marker_color="#6E8799",
                          text=[f"{v:.0%}" if v else "" for v in ref], textposition="outside", hovertemplate="%{y}, all 2025 storms: %{x:.0%}<extra></extra>"))
-    fig.update_xaxes(range=[0, 1.18], tickformat=".0%", gridcolor="#E7ECEF", title=dict(text="Alerts followed by dust within the hour", font=dict(size=11, color=MUTED)))
+    fig.update_xaxes(range=[0, 1.18], tickformat=".0%", gridcolor=GRID, title=dict(text="Alerts followed by dust within the hour", font=dict(size=11, color=MUTED)))
     fig.update_yaxes(autorange="reversed")
     return _layout(fig, height, margin=dict(l=8, r=8, t=30, b=8), barmode="group", bargap=0.3, showlegend=True,
                    legend=dict(orientation="h", y=1.2, x=0, font=dict(size=11), bgcolor="rgba(0,0,0,0)"))
@@ -431,7 +483,7 @@ def strip(pack: Pack, k: int, mine: list[int], height: int = 120):
     fig = go.Figure()
     for n, s in enumerate(states):
         lv = LEVEL[level_of(s["alert"])]
-        fig.add_trace(go.Bar(x=[1], y=[0], base=n, orientation="h", marker=dict(color=lv["colour"] if s["alert"] else "#D5DCE1", line=dict(color="#fff", width=2)),
+        fig.add_trace(go.Bar(x=[1], y=[0], base=n, orientation="h", marker=dict(color=lv["colour"] if s["alert"] else "#4D3A28", line=dict(color=PANEL, width=2)),
                              hovertemplate=f"<b>{short(s['segment'])}</b><br>{lv['name']}<br>" + "<br>".join(f"+{l} min: {p:.0%}" for l, p in zip(pack.leads, s["p"])) + "<extra></extra>"))
     if mine:
         fig.add_shape(type="rect", x0=mine[0], x1=mine[-1] + 1, y0=-0.62, y1=0.62, line=dict(color=BLUE, width=3), fillcolor="rgba(0,0,0,0)")
@@ -440,3 +492,80 @@ def strip(pack: Pack, k: int, mine: list[int], height: int = 120):
                      showgrid=False, fixedrange=True, tickfont=dict(size=11))
     fig.update_yaxes(visible=False, range=[-0.75, 0.75], fixedrange=True)
     return _layout(fig, height, barmode="overlay", margin=dict(l=10, r=10, t=6, b=6))
+
+
+# ---------------------------------------------------------------- image panels
+def _hex(c: str) -> tuple[int, int, int]:
+    c = c.lstrip("#")
+    return tuple(int(c[q:q + 2], 16) for q in (0, 2, 4))
+
+
+@st.cache_data(show_spinner=False, max_entries=1500)
+def _thumb(name: str, run: str, k: int, layer: str, li: int, truth: bool, width: int, _pack: Pack) -> bytes:
+    from PIL import Image, ImageDraw
+    p = _pack
+    S = 2                                             # draw at twice the size, then shrink: smooth lines
+    W, H = width * S, int(width * S / 1.68)           # 12 degrees of longitude by 6 of latitude at 33 N
+    lon0, lon1, lat0, lat1 = p.extent
+    xy = lambda lon, lat: ((lon - lon0) / (lon1 - lon0) * W, (lat1 - lat) / (lat1 - lat0) * H)   # noqa: E731
+    if layer == "Satellite":
+        img = Image.fromarray(p.rgb(k)[::-1]).convert("RGB").resize((W, H), Image.BILINEAR)
+    else:
+        v = p.gate(k) if layer == "Ground" else p.probs(k)[li]
+        ramp = [(0.0, (124, 192, 232, 0)), (0.35, (124, 192, 232, 60)), (1.0, (124, 192, 232, 230))] if layer == "Ground" else RAMP
+        xs = [r[0] for r in ramp]
+        rgba = np.dstack([np.interp(v, xs, [r[1][c] for r in ramp]) for c in range(4)]).astype(np.uint8)
+        img = Image.new("RGB", (W, H), _hex("#17110D"))
+        img.paste(Image.fromarray(rgba[::-1], "RGBA").resize((W, H), Image.BILINEAR), (0, 0), Image.fromarray(rgba[::-1, :, 3]).resize((W, H), Image.BILINEAR))
+    d = ImageDraw.Draw(img, "RGBA")
+    edge = (255, 255, 255, 150) if layer == "Satellite" else (138, 119, 96, 255)
+    for outline in (ARIZONA, NEW_MEXICO):
+        d.line([xy(*q) for q in outline], fill=edge, width=S)
+    road = np.asarray(p.meta["road"], float)
+    d.line([xy(*q) for q in road], fill=(15, 11, 8, 255), width=5 * S, joint="curve")
+    for n, s_ in enumerate(p.segment_state(k)):
+        a = s_["alert"]
+        d.line([xy(*road[n]), xy(*road[n + 1])], fill=_hex(LEVEL[level_of(a)]["colour"]) + (255,) if a else (205, 191, 168, 255), width=3 * S)
+    pts, now, y = p.stations(k)
+    for (lon, lat), nw in zip(pts, now):
+        if nw == 1:
+            cx, cy = xy(lon, lat)
+            d.ellipse([cx - 5 * S, cy - 5 * S, cx + 5 * S, cy + 5 * S], fill=_hex(RED) + (255,), outline=(255, 255, 255, 255), width=S)
+    if truth and len(pts) and y.shape[1] > li:
+        for (lon, lat), hit in zip(pts, y[:, li] == 1):
+            if hit:
+                cx, cy = xy(lon, lat)
+                d.ellipse([cx - 9 * S, cy - 9 * S, cx + 9 * S, cy + 9 * S], outline=_hex(GREEN) + (255,), width=2 * S)
+    buf = io.BytesIO()
+    img.resize((width, H // S), Image.LANCZOS).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def thumb(pack: Pack, k: int, layer: str = "Chance", li: int = 1, truth: bool = False, width: int = 560) -> bytes:
+    """One image panel as PNG bytes: the layer (Chance at lead index li, Satellite, or Ground), state lines, Interstate 10
+    coloured by the alerts in force at forecast k, stations reporting dust (red), and with truth=True green rings on
+    the stations that reported dust at that lead."""
+    return _thumb(pack.meta["name"], str(pack.t0(0)) + str(len(pack)), k, layer, li, truth, width, pack)
+
+
+def event_log(pack: Pack, k: int) -> list[tuple[str, str, str]]:
+    """Alert history up to forecast k, newest first: (clock time, colour, text) for every switch-on and release."""
+    out, prev = [], {}
+    for t in range(k + 1):
+        cur = {a["segment"]: a for a in pack.alerts(t)}
+        for seg, a in cur.items():
+            if seg not in prev:
+                out.append((clock(pack.t0(t)), LEVEL[level_of(a)]["colour"], f"{LEVEL[level_of(a)]['name']} on: {short(seg)}, {a['p_max']:.0%}, {when(a)}"))
+            elif level_of(a) != level_of(prev[seg]):
+                out.append((clock(pack.t0(t)), LEVEL[level_of(a)]["colour"], f"Changed to {LEVEL[level_of(a)]['name'].lower()}: {short(seg)}"))
+        for seg in prev:
+            if seg not in cur:
+                out.append((clock(pack.t0(t)), IDLE, f"Released: {short(seg)}"))
+        prev = cur
+    return out[::-1]
+
+
+def log_html(rows: list[tuple[str, str, str]], limit: int = 40) -> str:
+    if not rows:
+        return '<div class="da-body da-log"><div>No alert has been issued so far in this run.</div></div>'
+    return '<div class="da-body da-log">' + "".join(f'<div><b>{t}</b><span class="dot" style="background:{c}; width:8px; height:8px"></span>{x}</div>' for t, c, x in rows[:limit]) + "</div>"

@@ -1,9 +1,10 @@
+# DustAhead theme, the same palette as the project decks: dark earth, sand text, amber and sky-blue accents.
 [theme]
-base = "light"
-primaryColor = "#1F6FB2"
-backgroundColor = "#F3F5F6"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#14212B"
+base = "dark"
+primaryColor = "#E8A34A"
+backgroundColor = "#1D1611"
+secondaryBackgroundColor = "#2A1F17"
+textColor = "#F4EAD9"
 
 [browser]
 gatherUsageStats = false
