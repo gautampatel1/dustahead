@@ -336,3 +336,59 @@ def test_station_event_days_hidden_from_strict_runs(tmp_path):
     assert len(split_files(tmp_path, "train", {**cfg, "label": {"variant": "station_confirmed"}})[0]) == 2
     (tmp_path / "index.csv").unlink()
     assert len(split_files(tmp_path, "train", cfg)[0]) == 1
+
+
+def _fake_engine():
+    """A DustAhead engine without a checkpoint: enough for the road, tier and pack logic."""
+    from dustahead import load_config
+    from dustahead.app.predict import DustAhead
+    from dustahead.grid import Grid
+    E = DustAhead.__new__(DustAhead)
+    E.cfg = load_config()
+    E.grid = Grid.from_config(E.cfg)
+    E.leads = E.cfg["time"]["leads_min"]
+    E.member_names = ["gated_unet_v8"]
+    return E
+
+
+def synthetic_storm(E, n_steps=24, seed=0):
+    """Forecast dicts for a made-up dust wall moving east along Interstate 10 (for app and pack tests only)."""
+    from dustahead.app.predict import I10
+    ny, nx = E.grid.shape
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    rng = np.random.default_rng(seed)
+    st_i, st_j = E.grid.to_ij(np.array([p[0] for p in I10[3:16]]), np.array([p[1] for p in I10[3:16]]) + 0.05)
+    st_ij = np.stack([st_i, st_j], 1)
+    for t in range(n_steps):
+        ci, cj = E.grid.to_ij(np.array([-112.6 + 0.12 * t]), np.array([33.3 - 0.06 * t]))
+        d = np.hypot(yy - ci[0], xx - cj[0])
+        amp = np.clip((t - 3) / 5, 0, 1) * np.clip((n_steps - t) / 5, 0, 1)
+        probs = np.stack([amp * np.exp(-(d / (9 + 4 * l)) ** 2) * (1 - 0.12 * l) for l in range(len(E.leads))]).astype(np.float32)
+        near = np.hypot(st_ij[:, 0] - ci[0], st_ij[:, 1] - cj[0])
+        now = np.where((near < 6) & (amp > 0.6), 1, -1).astype(np.int8)
+        y = np.stack([((near < 7 + 2 * l) & (amp > 0.5)).astype(np.int8) for l in range(len(E.leads))], 1)
+        gen = E.genesis_map(st_ij, now, (ny, nx))
+        rgb = np.clip(rng.normal(0.35, 0.03, (ny, nx, 3)) + probs[0][..., None] * np.array([0.5, 0.0, 0.3]), 0, 1)
+        yield dict(probs=probs, gate=np.clip(0.3 + 0.6 * (yy < ny * 0.6), 0, 1).astype(np.float32), genesis=gen,
+                   alerts=E.road_alerts(probs, genesis_map=gen), dust_rgb=rgb), np.datetime64("2025-08-25T22:00") + np.timedelta64(10 * t, "m"), st_ij, now, y
+
+
+def test_forecast_pack_round_trip(tmp_path):
+    """A pack keeps the maps, the alerts as shown (with tiers and hold-over) and the later station reports."""
+    from dustahead.app.pack import Pack, PackWriter, list_packs
+    from dustahead.app.predict import AlertTracker
+    E = _fake_engine()
+    W = PackWriter(E, "dust_test", "replay", "Test storm", AlertTracker(E.cfg), "note")
+    shown = [W.add(out, t0, ij, now, y) for out, t0, ij, now, y in synthetic_storm(E)]
+    p = Pack(W.save(tmp_path / "dust_test.npz"))
+    assert len(p) == 24 and p.leads == [15, 30, 60] and len(p.segments) == 24 and list_packs(tmp_path) == [tmp_path / "dust_test.npz"]
+    k = max(range(24), key=lambda t: len(shown[t]))
+    assert len(shown[k]) > 0 and [a["segment"] for a in p.alerts(k)] == [a["segment"] for a in shown[k]]
+    assert {a["tier"] for t in range(24) for a in p.alerts(t)} <= {"nearby", "new_storm"}
+    assert any(a.get("held") for t in range(24) for a in p.alerts(t))            # hysteresis reached the pack
+    assert abs(p.probs(k).max() - max(o[0]["probs"].max() for o in [list(synthetic_storm(E))[k]])) < 0.01
+    st = p.segment_state(k)
+    assert sum(s["alert"] is not None for s in st) == len(shown[k]) and len(st[0]["p"]) == 3
+    assert all(v["verified"] in (True, False, None) for v in p.verify(k)) and any(v["verified"] for t in range(24) for v in p.verify(t))
+    xy, now, y = p.stations(k)
+    assert xy.shape == (13, 2) and -115 < xy[:, 0].min() and y.shape == (13, 3)

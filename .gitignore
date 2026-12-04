@@ -19,3 +19,8 @@ _old_wrapper/
 
 # API tokens (never commit)
 /.secrets/
+
+# forecast packs for the apps are small derived display data and ARE committed
+!/app_data/*.npz
+/app_data/live.npz
+/app_data/*.tmp.npz
