@@ -30,9 +30,26 @@ const DA = (() => {
     if (!storms.has(id)) { const m = await (await fetch(`${base}${id}/meta.json`, { cache: 'no-cache' })).json(); m.T = m.t0.length; storms.set(id, m); }
     return storms.get(id);
   }
-  const src = (st, k, f) => `${base}${st.id}/${f}` + (st.id === 'live' ? `?v=${encodeURIComponent(st.t0[k])}` : '');
+  const src = (st, k, f) => (st.base || `${base}${st.id}/`) + f + (st.id === 'live' ? `?v=${encodeURIComponent(st.t0[k])}` : '');
+  /* The model's live feed. On the project computer it sits next to the page (data/live). Anywhere else it is read from
+     the branch `live` of the project repository, where the live worker publishes it (scripts/38_publish_live.py): one
+     request finds the newest commit, and every file is then loaded from that exact commit, so nothing stale is shown. */
+  const LIVE = { repo: 'gautampatel1/dustahead', branch: 'live' };
+  async function loadLive() {
+    const prep = (m, b) => { m.T = m.t0.length; m.id = 'live'; m.base = b; return (Date.now() - new Date(m.t0[m.T - 1]).getTime()) < 40 * 60e3 ? m : null; };
+    try { const r = await fetch(base + 'live/meta.json', { cache: 'no-store' }); if (r.ok) { const m = prep(await r.json(), base + 'live/'); if (m) return m; } } catch (e) { /* not on the project computer */ }
+    try { const h = await (await fetch(`https://api.github.com/repos/${LIVE.repo}/branches/${LIVE.branch}`, { cache: 'no-store' })).json(); if (!h.commit) return null;
+      const b = `https://raw.githubusercontent.com/${LIVE.repo}/${h.commit.sha}/`; return prep(await (await fetch(b + 'meta.json')).json(), b); } catch (e) { return null; }
+  }
+  /* One push to a phone through the free ntfy service. n = { level, title, lines }; topic = the private topic the phone subscribed to. */
+  async function ntfyPush(topic, n, click) {
+    const msg = { topic, title: n.title, message: n.lines.join('\n'), tags: [{ nearby: 'rotating_light', possible: 'warning', clear: 'white_check_mark', test: 'bell' }[n.level]], priority: { nearby: 5, possible: 4, clear: 2, test: 3 }[n.level],
+      actions: [{ action: 'view', label: 'Official warnings', url: 'https://www.weather.gov/' }] };
+    if (click) { msg.click = click; msg.actions.unshift({ action: 'view', label: 'Open DustAhead', url: click, clear: true }); }
+    try { return (await fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify(msg) })).ok; } catch (e) { return false; }
+  }
   function image(url) {
-    if (!images.has(url)) images.set(url, new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('image ' + url)); im.src = url; }));
+    if (!images.has(url)) images.set(url, new Promise((res, rej) => { const im = new Image(); if (!url.startsWith(base)) im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => rej(new Error('image ' + url)); im.src = url; }));
     return images.get(url);
   }
   const probCache = new Map();
@@ -281,5 +298,5 @@ const DA = (() => {
     pdf.save(name + '.pdf');
   }
   return { C, DISCLAIMER, LEVEL, base, clock, day, utc, ago, loadCatalog, loadStorm, image, probData, short, levelOf, when, headline, advice, odds, segState, situation, eventLog,
-           drawMap, nearestSegment, drawTimeline, drawSeries, drawBars, drawXY, drawGroups, verify, episodeScores, samples, sweep, reliability, nearDust, nwsAlerts, nwsObs, nwsHourly, NOW_STATIONS, el, store, beep, capture, fit, get catalog() { return catalog; } };
+           drawMap, nearestSegment, drawTimeline, drawSeries, drawBars, drawXY, drawGroups, verify, episodeScores, samples, sweep, reliability, nearDust, nwsAlerts, nwsObs, nwsHourly, loadLive, ntfyPush, NOW_STATIONS, el, store, beep, capture, fit, get catalog() { return catalog; } };
 })();

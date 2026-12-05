@@ -185,6 +185,10 @@
     const sg = el('select'); sg.append(el('option', { value: 'auto' }, 'Highest chance')); cat.segments.forEach((s, n) => sg.append(el('option', Object.assign({ value: n }, String(S.seg) === String(n) ? { selected: '' } : {}), short(s)))); sg.onchange = () => set({ seg: sg.value === 'auto' ? 'auto' : +sg.value }); lab('Road segment', sg);
     const wi = el('input', { type: 'range', min: 10, max: 90, step: 5, value: Math.round(S.whatIf * 100), style: 'width:120px' }); wi.oninput = () => set({ whatIf: wi.value / 100 }, true); lab(`What-if threshold: ${Math.round(S.whatIf * 100)}%`, wi, 'whatif');
     lab('Check radius', segBtns([[25, '25 km'], [50, '50 km'], [100, '100 km']], S.radius, v => set({ radius: v })));
+    const ph = el('div', { style: 'display:flex; gap:6px' }), ti = el('input', { type: 'text', value: S.topic || '', placeholder: 'topic from the phone app', 'aria-label': 'Phone topic', style: 'width:190px' }); ti.onchange = () => { S.topic = ti.value.trim(); if (!S.topic) S.push = false; render(); };
+    const pon = el('button', { type: 'button', class: S.push ? 'on' : '' }, S.push ? 'Sending' : 'Off'); pon.onclick = () => { if (!S.topic) return showBanner('Type the topic name shown in the phone app under Alerts, then switch phone alerts on.'); showBanner(''); set({ push: !S.push }); };
+    const pte = el('button', { type: 'button' }, 'Test'); pte.onclick = async () => { if (!S.topic) return showBanner('Type the topic name shown in the phone app under Alerts first.'); const ok = await phone(true); showBanner(ok ? 'Test sent to the phone. It should arrive in the ntfy app within a few seconds.' : 'The test could not be sent. Check the connection.'); setTimeout(() => showBanner(''), 6000); };
+    ph.append(ti, pon, pte); lab('Phone alerts', ph);
     c.append(el('span', { class: 'spacer' }));
     const pre = el('select'); pre.append(el('option', { value: '' }, 'Choose a layout')); Object.keys(PRESETS).forEach(n => pre.append(el('option', { value: n }, n))); pre.onchange = () => { if (pre.value) { layout = PRESETS[pre.value].map(a => a.slice()); saveLayout(); } }; lab('Layout', pre);
     const cus = el('button', { type: 'button', class: S.custom ? 'on' : '' }, S.custom ? 'Done' : 'Customize'); cus.onclick = () => set({ custom: !S.custom }); lab('Panels', cus);
@@ -195,7 +199,20 @@
   function render(light) { renderBar(); if (!light) renderControls(); else { const l = document.querySelector('#controls .grow'); if (l && S.mode === 'replay') l.firstChild.textContent = `Forecast issued: ${clock(st.t0[S.k])} MST`; const wl = document.querySelector('#controls .whatif span'); if (wl) wl.textContent = `What-if threshold: ${Math.round(S.whatIf * 100)}%`; } renderGrid(); DA.store.set('board.state', Object.assign({}, S, { view: null })); }
   function set(patch, light) { const wasPlaying = S.playing; Object.assign(S, patch); if (S.playing !== wasPlaying) tick(); render(light && !('playing' in patch && S.playing !== wasPlaying)); }
   async function open(id, k, seg) { st = await DA.loadStorm(id); const meta = cat.storms.find(s => s.id === id); Object.assign(S, { storm: id, k: k != null ? k : meta.peak_k, playing: false, mode: 'replay' }); if (seg != null) S.seg = seg; stopNow(); tick(); render(); window.scrollTo({ top: 0 }); }
-  function tick() { clearInterval(timer); if (S.playing && S.mode === 'replay') timer = setInterval(() => { S.k = (S.k + S.step) % st.T; const r = document.querySelector('#controls input[type=range]'); if (r) r.value = S.k; render(true); }, 2000); }
+  function tick() { clearInterval(timer); if (S.playing && S.mode === 'replay') timer = setInterval(() => { S.k = (S.k + S.step) % st.T; const r = document.querySelector('#controls input[type=range]'); if (r) r.value = S.k; phone(); render(true); }, 2000); }
+  /* Phone alerts: while a storm plays (or the live feed updates), every alert that switches on or rises a tier at this step
+     is pushed to the phone whose private ntfy topic was typed into the controls. One push per step at most. */
+  let pushed = '';
+  function phone(test) {
+    if (!S.topic || (!S.push && !test)) return; const replay = S.mode === 'replay', app = new URL('../driver/', location.href).href;
+    if (test) return DA.ntfyPush(S.topic, { level: 'test', title: 'DustAhead is connected', lines: ['Sent from the monitoring board.', 'Alerts will arrive here while a storm plays on the board.', 'This is a test, not an alert.'] }, app);
+    const key = st.id + ':' + st.t0[S.k]; if (key === pushed) return; pushed = key;
+    const ev = DA.eventLog(st, S.k).filter(r => r.k > S.k - S.step && r.kind !== 'off').sort((a, b) => DA.LEVEL[b.level].rank - DA.LEVEL[a.level].rank); if (!ev.length) return;
+    const a = ev[0].a, lv = ev[0].level, more = new Set(ev.map(r => r.a.segment)).size - 1;
+    DA.ntfyPush(S.topic, { level: lv, title: (replay ? 'Replay: ' : '') + (lv === 'nearby' ? (a.lead_min <= 15 ? 'Dust on Interstate 10 now' : `Dust nearby, reaching the road in about ${a.lead_min} min`) : `Dust possible in about ${a.lead_min} min`),
+      lines: [`Interstate 10, ${short(a.segment)}` + (more > 0 ? ` and ${more} more stretch${more > 1 ? 'es' : ''}` : ''), `${Math.round(a.p_max * 100)}% chance by ${clock(st.t0[S.k], a.lead_min)} MST`,
+        lv === 'nearby' ? 'Slow down now. If you cannot see, pull fully off the road, lights off, foot off the brake.' : 'No dust reported yet. Stay alert and be ready to slow down and pull off.', DA.odds(a)].filter(Boolean)
+        .concat(replay ? [`Replay of ${day(st.t0[S.k])} from the monitoring board, not a current alert.`] : []) }, app); }
   function move(i, d) { const j = i + d; if (j < 0 || j >= layout.length) return; [layout[i], layout[j]] = [layout[j], layout[i]]; saveLayout(); }
   function size(i, d) { layout[i][1] = Math.max(2, Math.min(12, layout[i][1] + d)); saveLayout(); }
   function saveLayout() { DA.store.set('board.layout2', layout); renderGrid(); }
@@ -213,7 +230,7 @@
     try { const [a, o] = await Promise.all([DA.nwsAlerts(), DA.nwsObs()]); now.alerts = a; now.obs = o; now.error = null; } catch (e) { now.error = e.message || 'network error'; }
     DA.nwsHourly().then(h => { now.hourly = h; if (S.mode === 'now') renderGrid(); }).catch(() => {});
     now.at = new Date().toISOString();
-    try { const r = await fetch(DA.base + 'live/meta.json', { cache: 'no-store' }); if (r.ok) { const m = await r.json(); m.T = m.t0.length; m.id = 'live'; now.live = (Date.now() - new Date(m.t0[m.T - 1]).getTime()) < 40 * 60e3 ? m : null; if (now.live) { st = now.live; S.k = st.T - 1; } } else now.live = null; } catch (e) { now.live = null; }
+    now.live = await DA.loadLive(); if (now.live) { st = now.live; S.k = st.T - 1; phone(); }
     if (S.mode === 'now') render(true);
   }
   function stopNow() { clearInterval(nowTimer); nowTimer = null; }

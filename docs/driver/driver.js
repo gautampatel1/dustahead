@@ -90,11 +90,12 @@
     alerts(m, k, segs) {
       const pc = card('Push notifications to the lock screen');
       pc.insertAdjacentHTML('beforeend', `<p class="note" style="margin:0 0 10px 0">These arrive even when DustAhead is closed. They are delivered by the free ntfy app.</p><ol style="margin:0 0 10px 0; padding-left:20px; line-height:1.6"><li>Install the <b>ntfy</b> app from the App Store or Google Play.</li><li>In ntfy, tap + and subscribe to this topic:<br><b style="font-size:16px; user-select:all">${S.topic}</b></li><li>Switch on push below, then send a test.</li></ol>`);
-      const sub = el('a', { href: `ntfy://ntfy.sh/${S.topic}`, class: 'wide', style: 'display:block; text-align:center; padding:11px; border:1px solid var(--rule); border-radius:12px; margin-bottom:8px; text-decoration:none' }, 'Open ntfy and subscribe'); pc.append(sub);
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), linkStyle = 'display:block; text-align:center; padding:11px; border:1px solid var(--rule); border-radius:12px; margin-bottom:8px; text-decoration:none';
+      pc.append(el('a', { href: ios ? 'https://apps.apple.com/app/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy', target: '_blank', rel: 'noopener', class: 'wide', style: linkStyle }, ios ? 'Get the ntfy app from the App Store' : 'Get the ntfy app from Google Play'));
       const cp = el('button', { type: 'button', class: 'wide ghost', style: 'margin-bottom:8px' }, 'Copy the topic name'); cp.onclick = async () => { try { await navigator.clipboard.writeText(S.topic); toast('Topic name copied.'); } catch (e) { toast('Copy it by hand: ' + S.topic); } }; pc.append(cp);
       const pb = el('button', { type: 'button', class: 'wide' + (S.push ? ' on' : '') }, S.push ? 'Push is on for my stretch' : 'Switch on push for my stretch'); pb.onclick = () => { S.push = !S.push; render(); }; pc.append(pb);
       const pt = el('button', { type: 'button', class: 'wide ghost', style: 'margin-top:8px' }, 'Send a test push'); pt.onclick = async () => { pt.textContent = 'Sending\u2026'; const ok = await push({ level: 'test', title: 'DustAhead is connected', lines: [`Interstate 10, ${S.from} to ${S.to}`, 'Push notifications are working on this phone.', 'This is a test, not an alert.'] }); toast(ok ? 'Test push sent. It should reach the ntfy app within a few seconds.' : 'The test could not be sent. Check the connection.'); pt.textContent = 'Send a test push'; }; pc.append(pt);
-      pc.append(el('p', { class: 'note' }, `With push on, every new alert on your stretch is sent to your phone: in Now mode when the live forecast raises one, and while a past storm plays (marked \u201cReplay\u201d, so it cannot be mistaken for a current alert). The topic name is private to this phone; anyone who knows it could read the messages.`));
+      pc.append(el('p', { class: 'note' }, `With push on, every new alert on your stretch is sent to your phone: in Now mode when the live forecast raises one, and while a past storm plays (marked \u201cReplay\u201d, so it cannot be mistaken for a current alert). The topic name is private to this phone; anyone who knows it could read the messages. To get alerts while a storm plays on the monitoring board, type this topic name into “Phone alerts” on the board.`));
       const perm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission, c = card('Notifications inside the app');
       const nb = el('button', { type: 'button', class: 'wide' + (S.notify && perm === 'granted' ? ' on' : '') }, S.notify && perm === 'granted' ? 'Notifications are on' : 'Turn on notifications');
       nb.onclick = async () => { if (perm === 'unsupported') return toast('This browser does not support notifications.'); const p = await Notification.requestPermission(); S.notify = p === 'granted'; if (S.notify) notify({ level: 'test', title: 'DustAhead notifications are on', lines: [`Interstate 10, ${S.from} to ${S.to}`, 'You will be told when an alert switches on for this stretch.'] }); else toast('Notifications were not allowed in the browser settings.'); render(); }; c.append(nb);
@@ -144,11 +145,7 @@
   /* A real push to the lock screen, through the free ntfy service: this phone publishes to its own private topic and
      the ntfy app, subscribed to that topic, shows the notification even when DustAhead is closed. The symbol in front
      of the title, the urgency, and the two buttons under the message are set here. */
-  async function push(n) { const pub = location.protocol === 'https:', home = location.origin + location.pathname + '?tab=home&from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to);
-    const msg = { topic: S.topic, title: n.title, message: n.lines.join('\n'), tags: [{ nearby: 'rotating_light', possible: 'warning', clear: 'white_check_mark', test: 'bell' }[n.level]], priority: { nearby: 5, possible: 4, clear: 2, test: 3 }[n.level], click: home,
-      actions: [{ action: 'view', label: 'Open DustAhead', url: home, clear: true }, { action: 'view', label: 'Official warnings', url: 'https://www.weather.gov/' }] };
-    if (pub) msg.icon = new URL('icon-192.png', location.href).href;
-    try { return (await fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify(msg) })).ok; } catch (e) { return false; } }
+  function push(n) { return DA.ntfyPush(S.topic, n, location.origin + location.pathname + '?tab=home&from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to)); }
   function alertOut(w, where, kind) { const n = compose(w, where, kind); toast(null, n); if (n.level !== 'clear') DA.beep(); if (S.notify) notify(n); if (S.push) push(n); }
   function tick() { clearInterval(timer); if (S.playing && S.mode === 'replay') timer = setInterval(() => { S.k = (S.k + 1) % st.T; if (S.k === 0) lastLevel = null; render(); }, 1500); }
   async function open(id) { st = await DA.loadStorm(id); S.storm = id; S.k = cat.storms.find(s => s.id === id).peak_k; S.playing = false; lastLevel = null; tick(); render(); }
@@ -163,7 +160,7 @@
   async function refreshNow() {
     try { const [a, o] = await Promise.all([DA.nwsAlerts(), DA.nwsObs()]); now.alerts = a; now.obs = o; now.error = null; } catch (e) { now.error = e.message || 'network error'; }
     now.at = new Date().toISOString();
-    try { const r = await fetch(DA.base + 'live/meta.json', { cache: 'no-store' }); if (r.ok) { const m = await r.json(); m.T = m.t0.length; m.id = 'live'; now.live = (Date.now() - new Date(m.t0[m.T - 1]).getTime()) < 40 * 60e3 ? m : null; } else now.live = null; } catch (e) { now.live = null; }
+    now.live = await DA.loadLive();
     if (S.mode === 'now') render();
   }
   function setMode(v) { if (v === S.mode) return; S.mode = v; S.playing = false; lastLevel = null; tick(); clearInterval(nowTimer); if (v === 'now') { refreshNow(); nowTimer = setInterval(refreshNow, 5 * 60e3); } render(); }

@@ -54,6 +54,8 @@ def main():
     ap.add_argument("--out", default="app_data/live.npz")
     ap.add_argument("--push", action="store_true")
     ap.add_argument("--web", default="docs/data", help="also export the feed for the web applications (scripts/37 --live); '' to skip")
+    ap.add_argument("--publish", action="store_true", help="after each forecast, copy the web feed to the branch `live` of the "
+                    "GitHub repository so the public site shows it (scripts/38_publish_live.py; needs .secrets/github_token.txt)")
     ap.add_argument("--config", default=None)
     a = ap.parse_args()
     keep_awake(True)
@@ -84,6 +86,8 @@ def main():
             W.save(a.out)
             if a.web:           # the web applications read docs/data/live in Now mode
                 subprocess.run([sys.executable, str(Path(__file__).with_name("37_export_web.py")), "--live", a.out, "--out", a.web], check=False)
+                if a.publish:
+                    subprocess.run([sys.executable, str(Path(__file__).with_name("38_publish_live.py")), "--folder", str(Path(a.web) / "live")], check=False)
             new = [x for x in shown if x["segment"] not in active]
             active = {x["segment"] for x in shown}
             print(f"[{dt.datetime.now():%H:%M}] t0 {out['t0']:%Y-%m-%d %H:%M} UTC: {len(shown)} alerts, {len(new)} new; "
