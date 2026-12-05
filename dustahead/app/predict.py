@@ -67,10 +67,20 @@ class DustAhead:
         T, S, P = self.cfg["time"], self.cfg["satellite"], self.cfg["paths"]
         hrrr.set_cache(P["cache"])
         sat, flashes = [], []
-        for t in goes.frame_times(t0, T["history_frames"], T["step_min"]):
-            f = goes.nearest_file(S["bucket"], S["product"], t)
+        times = goes.frame_times(t0, T["history_frames"], T["step_min"])
+        files = [goes.nearest_file(S["bucket"], S["product"], t) for t in times]
+        # The satellite sometimes skips a scan. Live, one or two missing frames of the hour of history are filled with
+        # the neighbouring frame (the earlier one when there is one) and reported in `last_gaps`; the newest frame, the
+        # one at forecast time, must exist. Training samples never had gaps, so a filled frame is a stated mismatch.
+        self.last_gaps = [t for t, f in zip(times, files) if f is None]
+        if files[-1] is None or len(self.last_gaps) > 2:
+            raise RuntimeError(f"no GOES file near {self.last_gaps[-1] if files[-1] is None else self.last_gaps[0]}"
+                               f" ({len(self.last_gaps)} of {len(times)} frames missing)")
+        for k, f in enumerate(files):
             if f is None:
-                raise RuntimeError(f"no GOES file near {t}")
+                near = [files[j] for j in list(range(k - 1, -1, -1)) + list(range(k + 1, len(files))) if files[j] is not None]
+                files[k] = near[0]
+        for t, f in zip(times, files):
             sat.append(goes.frame_cached(f, self.grid, Path(P["cache"]) / "goes", BANDS))
             flashes.append(glm.flash_density_at(t, self.grid, self.cfg))
         # The HRRR analysis for an hour lands 50-80 min after that hour, so in real time the newest one is often the

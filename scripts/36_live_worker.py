@@ -87,7 +87,8 @@ def main():
             new = [x for x in shown if x["segment"] not in active]
             active = {x["segment"] for x in shown}
             print(f"[{dt.datetime.now():%H:%M}] t0 {out['t0']:%Y-%m-%d %H:%M} UTC: {len(shown)} alerts, {len(new)} new; "
-                  f"weather-model analysis of {getattr(E, 'last_hrrr_time', None):%H:%M} UTC", flush=True)
+                  f"weather-model analysis of {getattr(E, 'last_hrrr_time', None):%H:%M} UTC"
+                  + (f"; {len(E.last_gaps)} satellite frame(s) filled from a neighbour" if getattr(E, "last_gaps", None) else ""), flush=True)
             if a.push:
                 for x in new:
                     try:
