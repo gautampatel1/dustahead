@@ -1,0 +1,10 @@
+# v11f recipe on fold 1, seed 23: fourth and fifth members of the fold-1 seed ensemble (5 Dec), to confirm on the
+# larger half of 2025 the five-seed gain measured on fold 0. Research only: the product model is unchanged.
+channels:
+  hrrr_fcst: 6
+model:
+  gate_channels: [static, physics]
+splits:
+  val_fold: 1
+train:
+  seed: 23
