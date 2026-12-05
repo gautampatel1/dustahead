@@ -63,7 +63,7 @@ def list_files(bucket: str | None, product: str, t: dt.datetime) -> list[str]:
     bucket = bucket or bucket_for(t)
     prefix = f"{bucket}/{product}/{t:%Y}/{t.timetuple().tm_yday:03d}/{t:%H}/"
     try:
-        return sorted(_fs().ls(prefix))
+        return sorted(_fs().ls(prefix, refresh=True))   # refresh: a long-running live worker must see scans that arrived after its first look at this hour
     except FileNotFoundError:
         return []
 
