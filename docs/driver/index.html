@@ -4,12 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1D1611">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DustAhead">
 <title>DustAhead: dust on Interstate 10</title>
 <link rel="stylesheet" href="../shared/theme.css">
 <style>
   body { background: #17110D; }
   .app { max-width: 520px; margin: 0 auto; min-height: 100vh; padding: 0 14px calc(86px + env(safe-area-inset-bottom)) 14px; }
-  .top { display: flex; align-items: center; justify-content: space-between; padding: 14px 2px 10px 2px; }
+  .top { display: flex; align-items: center; justify-content: space-between; padding: calc(14px + env(safe-area-inset-top)) 2px 10px 2px; }
   .top .brand { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 20px; font-weight: 700; }
   .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--panel); border: 1px solid var(--rule); font-size: 12.5px; }
   .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 18px; padding: 16px; margin-bottom: 12px; }

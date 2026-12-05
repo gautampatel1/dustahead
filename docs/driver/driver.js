@@ -97,6 +97,7 @@
         card(S.mode === 'replay' ? `What you would have received by ${clock(t)} MST` : 'Sent in this run', log.length ? '<div class="log">' + log.map(r => `<div><b>${clock(m.t0[r.k])}</b><span class="dot" style="background:${LEVEL[r.level].colour}"></span>${r.text}${r.a ? ' <span class="muted">' + outcome(m, cat.segments.indexOf(r.a.segment), r.k) + '</span>' : ''}</div>`).join('') + '</div>' : `<p class="note" style="margin:0">No notification for ${S.from} to ${S.to} ${S.mode === 'replay' ? 'by this time' : 'so far'}.</p>`);
         const sc = DA.episodeScores([{ eps: DA.verify(m, 50).eps.filter(e => segs.includes(e.seg)), misses: DA.verify(m, 50).misses.filter(e => segs.includes(e.seg)) }]);
         if (S.mode === 'replay') card('On this stretch, this storm', `<div class="chips" style="margin-top:0"><div class="chip" style="background:var(--deep)"><b>${sc.hits}</b><span>alerts followed by dust</span></div><div class="chip" style="background:var(--deep)"><b>${sc.false_alarms}</b><span>false alarms</span></div><div class="chip" style="background:var(--deep)"><b>${sc.misses}</b><span>dust with no alert</span></div></div>` + (sc.median_lead != null ? `<p class="note">Typical notice before the dust: ${sc.median_lead} minutes.</p>` : '')); }
+      if (!(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone)) card('Install DustAhead on this phone', '<p class="note" style="margin:0">iPhone: open this page in Safari, tap the Share button, then \u201cAdd to Home Screen\u201d. Android: open the browser menu and choose \u201cInstall app\u201d or \u201cAdd to Home screen\u201d. It then opens full screen from its own icon.</p>');
       card('With the page closed', '<p class="note" style="margin:0">The live service can also send to the free ntfy app, so alerts arrive when this page is closed. Subscribe to the topic of each stretch you drive: ' + segs.slice().sort((a, b) => a - b).map(n => `<a href="https://ntfy.sh/dustahead-i10-${String(n + 1).padStart(2, '0')}">dustahead-i10-${String(n + 1).padStart(2, '0')}</a>`).join(', ') + '. Set this up before you drive, never while driving.</p>');
     },
   };
@@ -133,5 +134,6 @@
   }
   function setMode(v) { if (v === S.mode) return; S.mode = v; S.playing = false; lastLevel = null; tick(); clearInterval(nowTimer); if (v === 'now') { refreshNow(); nowTimer = setInterval(refreshNow, 5 * 60e3); } render(); }
   let rz, lastW = window.innerWidth; window.addEventListener('resize', () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; clearTimeout(rz); rz = setTimeout(render, 250); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (S.mode === 'now') { S.mode = 'replay'; setMode('now'); } else render();
 })().catch(e => { document.getElementById('app').innerHTML = `<p style="padding:20px">The page could not start: ${e.message}.</p>`; console.error(e); });
