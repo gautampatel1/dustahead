@@ -1064,3 +1064,30 @@ Fold 0, ASOS, +15 / +30 / +60 (46 / 83 / 130 onsets).
   19 Nov the larger fold 1 cut the three-seed gain to a non-significant +0.013 at +60, so the same discount applies
   here until fold 1 has five seeds.
 - Verdict unchanged: a seed ensemble is a small, steady increment and removes run-to-run luck. Not a breakthrough.
+
+## 6 Dec — five seeds of the v11f recipe on fold 1, and both folds pooled: the fold-0 gain does not repeat
+
+Job 127 (seeds 23 and 5 on fold 1, early-stopped as usual; research only, the product model is unchanged).
+`results/seed_ensemble_v11f_fold1_5seeds.json`, `results/seed_ensemble_v11f_2fold_5seeds.json`. ASOS, +15 / +30 / +60.
+
+| | fold 1 (69 events; 158 / 250 / 337 onsets) | both folds (129 events; 204 / 333 / 467 onsets) |
+|---|---|---|
+| onset CSI at 0.5, five-seed ensemble | 0.010 / 0.017 / 0.071 | 0.029 / 0.064 / 0.112 |
+| onset CSI at 0.5, average member | 0.026 / 0.046 / 0.079 | 0.042 / 0.064 / 0.098 |
+| ensemble minus average member (paired event bootstrap) | −0.016 (p 0.99) / −0.029 (p 1.00) / −0.008 (p 0.83) | −0.013 (p 0.96) / −0.001 (p 0.54) / +0.014 (p 0.20) |
+| onset POD / FAR at 0.5, ensemble | 0.01 / 0.02 / 0.09 and 0.95 / 0.91 / 0.76 | 0.04 / 0.10 / 0.18 and 0.90 / 0.85 / 0.76 |
+| onset CSI, best threshold, ensemble | 0.068 / 0.094 / 0.124 | 0.073 / 0.091 / 0.138 |
+| onset CSI, best threshold, members (average; range) | 0.051 / 0.074 / 0.092 (best member 0.060 / 0.089 / 0.118) | 0.056 / 0.072 / 0.101 (best member 0.063 / 0.080 / 0.125) |
+| all cases, best threshold: ensemble / average member / persistence | 0.477 / 0.470 / 0.513, 0.415 / 0.403 / 0.451, 0.338 / 0.311 / 0.362 | 0.486 / 0.463 / 0.498, 0.388 / 0.380 / 0.429, 0.307 / 0.287 / 0.323 |
+
+- **At the fixed 0.5 cutoff the ensemble is not better than one run on fold 1; it is worse at +15 and +30.** The mean of
+  five runs is a smoother, lower probability, so on fold 1 it rarely reaches 0.5 on an onset (POD 0.01 to 0.09). The
+  fold-0 gain of 21 Nov (+0.037 at +30, +0.043 at +60) was measured on the smaller half and does not repeat; pooled
+  over all of 2025 the difference is inside the noise at every lead.
+- **As a ranking the ensemble is better.** With its own best threshold it is above every single member on onsets, on
+  fold 1 and pooled, at every lead. The best threshold is chosen on the scored data for ensemble and members alike,
+  so this is a like-for-like comparison but an optimistic level.
+- **It still does not beat station persistence on all cases** (pooled 0.486 / 0.388 / 0.307 against 0.498 / 0.429 / 0.323),
+  the same finding as for single runs.
+- Consequence: a seed ensemble is not a drop-in replacement for the product model. It would need its own alert
+  thresholds, fitted on one fold and checked on the other, before any claim; that check has not been done.
