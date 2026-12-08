@@ -1091,3 +1091,35 @@ Job 127 (seeds 23 and 5 on fold 1, early-stopped as usual; research only, the pr
   the same finding as for single runs.
 - Consequence: a seed ensemble is not a drop-in replacement for the product model. It would need its own alert
   thresholds, fitted on one fold and checked on the other, before any claim; that check has not been done.
+
+## 7 Dec — recalibration of v8 (`scripts/39_recalibrate.py`, `results/recalibration_v8.json`): the raw probabilities are far too high; a map fixes the number, not the skill
+
+Stored validation predictions of v8 on both folds (raw network output), ASOS, all of 2025. Every map is fitted on
+four fifths of the events and applied to the other fifth (five times), so the figures are out of sample by storm.
+
+Stated chance against what happened, raw output (+15 / +30 / +60):
+
+| stated | 10–30 % | 30–50 % | 50–70 % | 70–90 % | 90–100 % |
+|---|---|---|---|---|---|
+| observed | 2 / 2 / 2 % | 3 / 5 / 5 % | 15 / 14 / 13 % | 49 / 42 / 37 % | 73 / 65 / 53 % |
+
+| | Brier | calibration gap above 10 % | all cases, CSI at 0.5 | onset POD at 0.5 |
+|---|---|---|---|---|
+| raw | 0.00249 / 0.00305 / 0.00402 | 0.23 / 0.23 / 0.25 | 0.364 / 0.310 / 0.237 | 0.14 / 0.17 / 0.22 |
+| temperature (one number) | 0.00235 / 0.00294 / 0.00385 | 0.26 / 0.28 / 0.28 | unchanged | unchanged |
+| Platt (two numbers) | 0.00134 / 0.00159 / 0.00195 | 0.09 / 0.05 / 0.04 | 0.321 / 0.256 / 0.130 | 0.01 / 0.01 / 0.00 |
+| isotonic | 0.00127 / 0.00157 / 0.00194 | 0.04 / 0.04 / 0.03 | 0.476 / 0.380 / 0.211 | 0.02 / 0.02 / 0.01 |
+| Platt by situation (dust within 50 km or not) | 0.00123 / 0.00151 / 0.00187 | 0.08 / 0.07 / 0.04 | 0.485 / 0.403 / 0.205 | 0.00 / 0.00 / 0.00 |
+
+- **The raw output overstates the chance several-fold in the middle range**: a stated 50–70 % was followed by dust
+  about 14 % of the time. Temperature scaling, the method `05_evaluate.py` uses, cannot repair it (one number that
+  keeps 0.5 fixed); a two-number or step map halves the Brier score and brings the gap to 0.03–0.09.
+- **No skill is added.** The maps are monotone, so best-threshold scores do not move. With honest probabilities a 0.5
+  cutoff behaves like the old best threshold for existing dust (all cases 0.485 / 0.403 at +15 / +30, level with the
+  best-threshold 0.479 / 0.402) and no new-storm forecast reaches 50 % any more: the calibrated chance of a new storm
+  tops out near 15–20 %, which is what the "about 1 alert in 7" tier already says in words.
+- Consequence for the product: the percentage printed beside an alert is the raw output and is too high. The tier hit
+  rates (78 % and 14 %) were measured directly and stay valid. Showing the calibrated chance, or the hit rate only, is
+  an open product decision; nothing was changed.
+- The earlier "50–60 % stated, 39 % observed" came from six replay storms scored along the road within 100 km, a more
+  generous definition than a station report at the point; both say the same thing in different units.
