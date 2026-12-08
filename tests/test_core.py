@@ -392,3 +392,21 @@ def test_forecast_pack_round_trip(tmp_path):
     assert all(v["verified"] in (True, False, None) for v in p.verify(k)) and any(v["verified"] for t in range(24) for v in p.verify(t))
     xy, now, y = p.stations(k)
     assert xy.shape == (13, 2) and -115 < xy[:, 0].min() and y.shape == (13, 3)
+
+
+def test_freeze_except_trains_only_gate_and_head():
+    """train.trainable: only the named parts keep gradients, and frozen batch-norm layers are returned."""
+    import yaml
+    from dustahead.models.gated_unet import build_model
+    from dustahead.train.train import freeze_except
+    cfg = yaml.safe_load(open("configs/default.yaml"))
+    cfg["model"]["gate_channels"] = ["static", "physics"]
+    m = build_model(cfg)
+    bn = freeze_except(m, ["gate.", "unet.head."])
+    tr = {n for n, p in m.named_parameters() if p.requires_grad}
+    assert tr and all(n.startswith(("gate.", "unet.head.")) for n in tr)
+    assert sum(p.numel() for p in m.parameters() if p.requires_grad) == 20577 + 32 * 3 + 3
+    assert len(bn) == 18                          # 9 blocks x 2 batch-norm layers, all in the frozen U-Net
+    import pytest
+    with pytest.raises(ValueError):
+        freeze_except(m, ["nothing."])

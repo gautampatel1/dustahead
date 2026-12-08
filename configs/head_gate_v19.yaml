@@ -1,0 +1,11 @@
+# Experiment v19 (fold 0): fine-tune ONLY the ground gate and the output head of gated_unet v8; the U-Net body is frozen.
+# Why: the small-model counterpart of LoRA (Low-Rank Adaptation). v9 fine-tuned all 7.8 million weights and gained
+# nothing; this adapts 20,676 weights, a much stronger regulariser. Research only: the product model is unchanged.
+model:
+  gate_channels: [static, physics]
+train:
+  init_from: runs/gated_unet_v8/best.pt
+  trainable: [gate., unet.head.]
+  lr: 0.0003
+  epochs: 8
+  patience: 4

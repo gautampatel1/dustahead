@@ -55,6 +55,21 @@ def evaluate(model, loader, device, threshold=0.5):
     return out
 
 
+def freeze_except(model: torch.nn.Module, prefixes) -> list:
+    """train.trainable: train ONLY the parameters whose name starts with one of `prefixes` (e.g. "gate." and
+    "unet.head."), freeze the rest. This is the small-model counterpart of parameter-efficient fine-tuning such as
+    LoRA (Low-Rank Adaptation): the pretrained body keeps its weights and only a few thousand weights adapt, which
+    is a strong regulariser when labels are scarce. Returns the batch-normalisation layers that are fully frozen, so
+    the training loop can keep them in evaluation mode (otherwise their running statistics would still drift)."""
+    prefixes = tuple(prefixes)
+    for n, p in model.named_parameters():
+        p.requires_grad = n.startswith(prefixes)
+    if not any(p.requires_grad for p in model.parameters()):
+        raise ValueError(f"train.trainable {prefixes} matches no parameter")
+    return [m for m in model.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)
+            and not any(p.requires_grad for p in m.parameters())]
+
+
 @torch.no_grad()
 def load_partial(model: torch.nn.Module, sd: dict) -> int:
     """Load a state dict whose first convolution may have FEWER input channels than the model (new input
@@ -127,9 +142,14 @@ def train(cfg: dict, model_name: str | None = None, run_dir: str | Path | None =
         from .pretrain import load_pretrained_unet
         n_pre = load_pretrained_unet(model, T["init_unet_from"], device)
         print(f"U-Net initialised from {T['init_unet_from']} ({n_pre} tensors; output head new)", flush=True)
+    frozen_bn = freeze_except(model, T["trainable"]) if T.get("trainable") else []
+    if T.get("trainable"):
+        n_tr = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        print(f"training only {T['trainable']}: {n_tr:,} of {sum(p.numel() for p in model.parameters()):,} weights; "
+              f"{len(frozen_bn)} frozen batch-norm layers keep their statistics", flush=True)
     ema = EMA(model, float(T["ema_decay"])) if T.get("ema_decay") else None
     eval_model = ema.model if ema is not None else model
-    opt = torch.optim.AdamW(model.parameters(), lr=T["lr"], weight_decay=T["weight_decay"])
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=T["lr"], weight_decay=T["weight_decay"])
     epochs = max_epochs or T["epochs"]
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, epochs)
     # train.fixed_epochs: stop after exactly N epochs and keep the LAST weights (no early stopping, no validation
@@ -151,6 +171,8 @@ def train(cfg: dict, model_name: str | None = None, run_dir: str | Path | None =
     for ep in range(epochs_run):
         t_ep = time.time()
         model.train()
+        for m in frozen_bn:                   # a frozen layer must not update its running mean and variance either
+            m.eval()
         tot, n = 0.0, 0
         for b in dl_tr:
             b = {k: (v.to(device) if torch.is_tensor(v) else v) for k, v in b.items()}
