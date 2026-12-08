@@ -1123,3 +1123,27 @@ Stated chance against what happened, raw output (+15 / +30 / +60):
   an open product decision; nothing was changed.
 - The earlier "50–60 % stated, 39 % observed" came from six replay storms scored along the road within 100 km, a more
   generous definition than a station report at the point; both say the same thing in different units.
+
+## 7 Dec — v19: fine-tune only the gate and the output head of v8 (`train.trainable`, `configs/head_gate_v19*.yaml`): no overall gain
+
+The small-model counterpart of LoRA (Low-Rank Adaptation): the U-Net body is frozen (its batch-norm statistics too)
+and 20,676 of 7,798,948 weights train from the v8 checkpoint of each fold, learning rate 3e-4, at most 8 epochs,
+patience 4. Job 128. Best epoch 0 on fold 0 and 1 on fold 1. Raw network output, ASOS, +15 / +30 / +60.
+
+| | fold 0 | fold 1 | both folds |
+|---|---|---|---|
+| all cases, best threshold: v8 | 0.508 / 0.383 / 0.210 | 0.496 / 0.427 / 0.332 | 0.499 / 0.417 / 0.300 |
+| all cases, best threshold: v19 | 0.500 / 0.374 / 0.197 | 0.461 / 0.403 / 0.338 | 0.469 / 0.395 / 0.307 |
+| station persistence | 0.443 / 0.354 / 0.191 | 0.513 / 0.451 / 0.362 | 0.498 / 0.429 / 0.323 |
+| onset CSI at 0.5: v8 | 0.051 / 0.063 / 0.093 | 0.040 / 0.047 / 0.058 | 0.045 / 0.054 / 0.072 |
+| onset CSI at 0.5: v19 | 0.059 / 0.067 / 0.084 | 0.045 / 0.061 / 0.071 | 0.049 / 0.063 / 0.075 |
+| v19 minus v8, onset at 0.5 (paired event bootstrap, p that the gain is not positive) | +0.007 (0.09) / +0.004 (0.14) / −0.008 (0.92) | +0.004 (0.31) / +0.014 (0.02) / +0.013 (0.02) | +0.004 (0.23) / +0.009 (0.04) / +0.003 (0.29) |
+| onset POD at 0.5: v8 -> v19 | 0.30 / 0.36 / 0.42 -> 0.28 / 0.35 / 0.43 | 0.09 / 0.11 / 0.15 -> 0.16 / 0.22 / 0.27 | 0.14 / 0.17 / 0.22 -> 0.19 / 0.25 / 0.31 |
+| Brier: v8 -> v19 | 0.00231 / 0.00276 / 0.00342 -> 0.00210 / 0.00273 / 0.00383 | 0.00259 / 0.00326 / 0.00444 -> 0.00326 / 0.00420 / 0.00541 | 0.00249 / 0.00305 / 0.00402 -> 0.00282 / 0.00360 / 0.00476 |
+
+- **A trade, not a gain.** On fold 1 the adapted gate and head raise more new-storm alerts at the same false alarm
+  ratio (onset +0.014 and +0.013 at +30 and +60, uncorrected p about 0.02), which is the same effect as lowering the
+  threshold; on fold 0 nothing moves. Pooled, the onset differences are +0.004 / +0.009 / +0.003.
+- **It costs skill on existing dust**: all cases at the best threshold fall at +15 and +30 (pooled 0.469 / 0.395
+  against 0.499 / 0.417) and the Brier score is worse at every lead on the pooled data.
+- Same conclusion as the full fine-tune (v9): which weights are updated is not what limits the model. Direction closed.
